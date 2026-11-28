@@ -282,7 +282,18 @@ class DatabaseBackupService:
                     "La restauración no conserva la versión de esquema esperada."
                 )
 
+            # Flush our fully verified staging file before publishing its name.
+            # r+b is required by Windows _commit; never reopen the source for write.
+            with temporary_destination.open("r+b") as restored_file:
+                os.fsync(restored_file.fileno())
             os.link(temporary_destination, destination)
+            try:
+                self._fsync_directory(destination.parent)
+            except Exception:
+                # A concurrent replacement belongs to its writer, not this restore.
+                if destination.exists() and os.path.samefile(temporary_destination, destination):
+                    destination.unlink()
+                raise
             return metadata
 
     def run_restore_drill(

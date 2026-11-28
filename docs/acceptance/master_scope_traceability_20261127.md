@@ -528,3 +528,14 @@ Linux mediante regresión que exige descriptor escribible sin cambiarbytes:
 conservando fuente readonly, fsyncobligatorio, publicaciónexclusiva yrollback.
 Se añaden pruebasde falloenprimero/segundoflush sinpublicar parincompleto y
 se mantienen enWindows obligatorio. No seomiteelcontrol deflush alfallar.
+
+
+Restauración durable: inspección posterior encontró que restorepublicaba elnuevo
+nombre sinflush explícito delstaging nidel directorio. Tresregresiones fallaron
+antes delcambio (3fallos/3pasadas). Ahora verifica esquema, sincronizastaging
+escribible, publica sin sobrescritura ysincroniza directorioPOSIX; antefallo,
+retira únicamente su propio destino yconserva reemplazo concurrente observado.
+70regresionesbackup/restore/cicloverificado superadas encloudLinux después.
+Windows sigue sin APIportable dedirectoryfsync: no seafirma garantía universal
+antepérdida dealimentación ni aceptaciónoperativa endispositivo delpropietario.
+Se mantienen las6regresiones de flush/publicación enCI Windows obligatoria.

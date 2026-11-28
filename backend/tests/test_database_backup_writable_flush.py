@@ -55,3 +55,49 @@ def test_staged_flush_failure_does_not_publish_an_uncommitted_backup(tmp_path, m
     assert not service.manifest_path_for(destination).exists()
     assert not list(destination.parent.glob('.*.staging-*'))
     assert database.database_path.exists()
+
+
+def test_restore_flush_failure_does_not_publish_destination(tmp_path, monkeypatch):
+    database = AthenaDatabase(tmp_path / 'live.db')
+    database.initialize()
+    service = DatabaseBackupService(database)
+    backup = tmp_path / 'backups' / 'copy.db'
+    original = service.create_backup(backup)
+    destination = tmp_path / 'restored' / 'copy.db'
+
+    def reject_flush(descriptor):
+        raise OSError('synthetic restore flush failure')
+
+    monkeypatch.setattr(os, 'fsync', reject_flush)
+    with pytest.raises(OSError, match='restore flush failure'):
+        service.restore_backup(backup, destination)
+    assert not destination.exists()
+    assert not list(destination.parent.glob('.*.restore-*'))
+    assert service.verify_backup(backup) == original
+
+
+@pytest.mark.parametrize('replaced_by_concurrent_writer', [False, True])
+def test_restore_directory_failure_preserves_only_concurrent_destination(tmp_path, monkeypatch, replaced_by_concurrent_writer):
+    database = AthenaDatabase(tmp_path / 'live.db')
+    database.initialize()
+    service = DatabaseBackupService(database)
+    backup = tmp_path / 'backups' / 'copy.db'
+    original = service.create_backup(backup)
+    destination = tmp_path / 'restored' / 'copy.db'
+
+    def reject_directory(directory):
+        assert destination.is_file()
+        if replaced_by_concurrent_writer:
+            destination.unlink()
+            destination.write_bytes(b'concurrent destination must survive')
+        raise OSError('synthetic restore directory failure')
+
+    monkeypatch.setattr(DatabaseBackupService, '_fsync_directory', staticmethod(reject_directory))
+    with pytest.raises(OSError, match='restore directory failure'):
+        service.restore_backup(backup, destination)
+    if replaced_by_concurrent_writer:
+        assert destination.read_bytes() == b'concurrent destination must survive'
+    else:
+        assert not destination.exists()
+    assert not list(destination.parent.glob('.*.restore-*'))
+    assert service.verify_backup(backup) == original
