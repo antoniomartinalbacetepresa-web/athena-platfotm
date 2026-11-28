@@ -142,6 +142,10 @@ class DatabaseBackupService:
             # Only our own staging pair is opened for update; the live source
             # and any existing published backup remain read-only/unmodified.
             for staged_path in (temporary_backup, temporary_manifest):
+                # A permissive process umask must not make account recovery data
+                # readable by other local users after the private staging is gone.
+                if os.name == "posix":
+                    staged_path.chmod(0o600)
                 with staged_path.open("r+b") as staged_file:
                     os.fsync(staged_file.fileno())
 
@@ -284,6 +288,8 @@ class DatabaseBackupService:
 
             # Flush our fully verified staging file before publishing its name.
             # r+b is required by Windows _commit; never reopen the source for write.
+            if os.name == "posix":
+                temporary_destination.chmod(0o600)
             with temporary_destination.open("r+b") as restored_file:
                 os.fsync(restored_file.fileno())
             os.link(temporary_destination, destination)

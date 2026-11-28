@@ -539,3 +539,24 @@ retira únicamente su propio destino yconserva reemplazo concurrente observado.
 Windows sigue sin APIportable dedirectoryfsync: no seafirma garantía universal
 antepérdida dealimentación ni aceptaciónoperativa endispositivo delpropietario.
 Se mantienen las6regresiones de flush/publicación enCI Windows obligatoria.
+
+
+PrivacidadbackupPOSIX: dosregresiones conumask0 reprodujeron que backup,
+manifiesto yrestauración heredaban permisos legibles porotrosusuarios. Ahora
+sólo losarchivos stagingpropios se restringen a0600 antesdel flush/publicación;
+la fuente conserva suspermisos. Permisos/backup/restore:72pruebas focalizadas
+superadas. WindowsACL esuncontrato distinto, pendiente devalidaciónoperativa.
+
+CI0978c81 encontró1fallo/5200pasadas: stub deerror delalmacénsecundario asumía
+quesólo existiría unfsync dedirectorio; ahoraelrestore drill legítimamenteañade
+el suyo. Elstub inyectaelfallo específicamente enpublicaciónsecundaria, permite
+fsync real deldrill yexigeque sealcance eldestino. Se conserva rollback yla
+aserción original deque noquede parincompleto. No sereduce ningúngate.
+
+
+Regresiónintegral cloud posterior alajuste destub/permisos principales:
+5203superadas en88.73s. Seamplía elmismo control deprivacidad alcopiado
+secundario: una regresiónadicional falló antesdelcambio (permiso0666 conumask0).
+El opener exclusivo ahora crea ambosarchivos con0600 antesdecopiar bytes;
+conserva rechazo depreexistentes/symlinks,verificación,drill yfsync obligatorio.
+Esta últimaampliación sevalida focalmente yrequiereCI integral delSHA publicado.

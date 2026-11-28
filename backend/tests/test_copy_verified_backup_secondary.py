@@ -173,9 +173,16 @@ def test_secondary_directory_durability_failure_removes_new_pair(
     backup, manifest = _backup(tmp_path)
     destination = tmp_path / "secondary"
 
+    original_directory_sync = DatabaseBackupService._fsync_directory
+    synced_directories = []
+
     def reject_directory_sync(path: Path) -> None:
-        assert Path(path) == destination
-        raise OSError("secondary directory fsync failed")
+        synced_directories.append(Path(path))
+        # Restore drills now flush their own directories too. Inject the fault
+        # only at the secondary publication boundary this regression exercises.
+        if Path(path) == destination:
+            raise OSError("secondary directory fsync failed")
+        original_directory_sync(path)
 
     monkeypatch.setattr(
         DatabaseBackupService, "_fsync_directory",
@@ -187,6 +194,7 @@ def test_secondary_directory_durability_failure_removes_new_pair(
             manifest_path=manifest,
             destination_directory=destination,
         )
+    assert destination in synced_directories
     assert not (destination / backup.name).exists()
     assert not (destination / manifest.name).exists()
     assert backup.is_file() and manifest.is_file()

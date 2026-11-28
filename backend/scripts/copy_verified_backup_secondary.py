@@ -12,6 +12,12 @@ from app.database.athena_database import AthenaDatabase
 from app.services.database_backup_service import DatabaseBackupService
 
 
+def _private_copy_opener(path: str, flags: int) -> int:
+    # Preserve open('xb') exclusivity while applying owner-only POSIX access
+    # at creation, before any account bytes are copied into the new file.
+    return os.open(path, flags, 0o600)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -87,12 +93,12 @@ def copy_verified_backup(
         # including symlinks. The manifest is published only after the DB.
         created: list[Path] = []
         try:
-            with source.open("rb") as reader, copied_backup.open("xb") as writer:
+            with source.open("rb") as reader, open(copied_backup, "xb", opener=_private_copy_opener) as writer:
                 created.append(copied_backup)
                 shutil.copyfileobj(reader, writer, length=1024 * 1024)
                 writer.flush()
                 os.fsync(writer.fileno())
-            with manifest.open("rb") as reader, copied_manifest.open("xb") as writer:
+            with manifest.open("rb") as reader, open(copied_manifest, "xb", opener=_private_copy_opener) as writer:
                 created.append(copied_manifest)
                 shutil.copyfileobj(reader, writer, length=1024 * 1024)
                 writer.flush()
