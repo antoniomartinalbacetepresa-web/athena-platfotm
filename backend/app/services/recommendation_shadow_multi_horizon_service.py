@@ -23,20 +23,20 @@ class RecommendationShadowMultiHorizonService:
         walk_forward_service: RecommendationShadowWalkForwardService | None = None,
         minimum_evaluated_horizons: int = 3,
     ) -> None:
-        if minimum_evaluated_horizons <= 0:
+        if type(minimum_evaluated_horizons) is not int or minimum_evaluated_horizons <= 0:
             raise ValueError("minimum_evaluated_horizons debe ser positivo.")
         self._walk_forward_service = (
             walk_forward_service
             if walk_forward_service is not None
             else RecommendationShadowWalkForwardService()
         )
-        self._minimum_evaluated_horizons = int(minimum_evaluated_horizons)
+        self._minimum_evaluated_horizons = minimum_evaluated_horizons
 
     def evaluate(
         self,
         *,
         folds_by_horizon: dict[int, list[dict[str, Any]]],
-        horizons: tuple[int, ...] = DEFAULT_HORIZONS,
+        horizons: tuple[int, ...] | list[int] = DEFAULT_HORIZONS,
     ) -> dict[str, Any]:
         normalized_horizons = self._validate_horizons(horizons)
         horizon_results: dict[str, dict[str, Any]] = {}
@@ -97,12 +97,11 @@ class RecommendationShadowMultiHorizonService:
             },
         }
 
-    def _validate_horizons(self, horizons: tuple[int, ...]) -> tuple[int, ...]:
-        if not horizons:
-            raise ValueError("Se requiere al menos un horizonte.")
-        normalized = tuple(int(value) for value in horizons)
-        if any(value <= 0 for value in normalized):
-            raise ValueError("Todos los horizontes deben ser positivos.")
-        if len(set(normalized)) != len(normalized):
+    def _validate_horizons(self, horizons: tuple[int, ...] | list[int]) -> tuple[int, ...]:
+        if not isinstance(horizons, (tuple, list)) or not horizons:
+            raise ValueError("Se requiere una secuencia ordenada de horizontes.")
+        if any(type(value) is not int or value <= 0 for value in horizons):
+            raise ValueError("Todos los horizontes deben ser enteros positivos.")
+        if len(set(horizons)) != len(horizons):
             raise ValueError("Los horizontes no pueden repetirse.")
-        return normalized
+        return tuple(horizons)

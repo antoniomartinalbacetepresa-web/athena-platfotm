@@ -101,8 +101,10 @@ class RecommendationShadowCalibrationDatasetService:
         require_benchmark: bool = False,
     ) -> dict[str, Any]:
         cutoff = self._aware_utc(as_of)
-        if horizon_days is not None and horizon_days <= 0:
-            raise ValueError("horizon_days debe ser positivo.")
+        if horizon_days is not None and (type(horizon_days) is not int or horizon_days <= 0):
+            raise ValueError("horizon_days debe ser un entero positivo.")
+        if type(require_benchmark) is not bool:
+            raise ValueError("require_benchmark debe ser booleano.")
         self._shadow_repository.initialize()
 
         query = """
@@ -130,7 +132,7 @@ class RecommendationShadowCalibrationDatasetService:
         parameters: list[Any] = [self.FEATURE_SCHEMA_VERSION, cutoff.isoformat()]
         if horizon_days is not None:
             query += " AND o.horizon_days = ?"
-            parameters.append(int(horizon_days))
+            parameters.append(horizon_days)
         if require_benchmark:
             query += " AND o.benchmark_return IS NOT NULL AND o.excess_return IS NOT NULL"
         query += " ORDER BY s.data_cutoff_at ASC, s.id ASC, o.horizon_days ASC"
@@ -441,6 +443,8 @@ class RecommendationShadowCalibrationDatasetService:
         return parsed.astimezone(timezone.utc)
 
     def _aware_utc(self, value: datetime) -> datetime:
+        if not isinstance(value, datetime):
+            raise ValueError("as_of debe ser datetime.")
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("as_of debe incluir zona horaria.")
         return value.astimezone(timezone.utc)
