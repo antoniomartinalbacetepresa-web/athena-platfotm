@@ -560,3 +560,12 @@ secundario: una regresiónadicional falló antesdelcambio (permiso0666 conumask0
 El opener exclusivo ahora crea ambosarchivos con0600 antesdecopiar bytes;
 conserva rechazo depreexistentes/symlinks,verificación,drill yfsync obligatorio.
 Esta últimaampliación sevalida focalmente yrequiereCI integral delSHA publicado.
+
+
+Concurrencia copia secundaria: tresregresiones reprodujeron que rollback borraba
+unarchivo sustituido porotrowriter antesdelfallo depublicación(3fallos/13pasadas).
+Ahora conserva identidad device/inode deldescriptor creado yantesdelimpieza
+compara lstat, evitando borrar reemplazos observados o symlinks ajenos. No afirma
+atomicidadfrente aescritores externos quenorespeten elprotocolo entrelstat/unlink.
+Pruebas secundarias completas se incorporan aWindows obligatorio, incluyendola
+apertura exclusiva yprotección de reemplazos. No cambialaprogramación horaria.

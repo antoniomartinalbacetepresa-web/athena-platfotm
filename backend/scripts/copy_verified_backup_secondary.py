@@ -91,15 +91,15 @@ def copy_verified_backup(
 
         # Exclusive creation prevents overwriting pre-existing evidence,
         # including symlinks. The manifest is published only after the DB.
-        created: list[Path] = []
+        created: list[tuple[Path, os.stat_result]] = []
         try:
             with source.open("rb") as reader, open(copied_backup, "xb", opener=_private_copy_opener) as writer:
-                created.append(copied_backup)
+                created.append((copied_backup, os.fstat(writer.fileno())))
                 shutil.copyfileobj(reader, writer, length=1024 * 1024)
                 writer.flush()
                 os.fsync(writer.fileno())
             with manifest.open("rb") as reader, open(copied_manifest, "xb", opener=_private_copy_opener) as writer:
-                created.append(copied_manifest)
+                created.append((copied_manifest, os.fstat(writer.fileno())))
                 shutil.copyfileobj(reader, writer, length=1024 * 1024)
                 writer.flush()
                 os.fsync(writer.fileno())
@@ -114,8 +114,17 @@ def copy_verified_backup(
             # Do not authorize retention before the secondary directory is durable.
             DatabaseBackupService._fsync_directory(destination)
         except Exception:
-            for created_path in reversed(created):
-                created_path.unlink(missing_ok=True)
+            for created_path, original_stat in reversed(created):
+                try:
+                    current_stat = created_path.lstat()
+                except FileNotFoundError:
+                    continue
+                # Only remove a file still belonging to this invocation. A
+                # replacement (including a symlink) is another writer's evidence.
+                if (current_stat.st_dev, current_stat.st_ino) == (
+                    original_stat.st_dev, original_stat.st_ino
+                ):
+                    created_path.unlink(missing_ok=True)
             raise
 
     return {

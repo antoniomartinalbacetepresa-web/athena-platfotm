@@ -198,3 +198,32 @@ def test_secondary_directory_durability_failure_removes_new_pair(
     assert not (destination / backup.name).exists()
     assert not (destination / manifest.name).exists()
     assert backup.is_file() and manifest.is_file()
+
+
+@pytest.mark.parametrize('replacement', ['backup', 'manifest', 'both'])
+def test_secondary_failure_preserves_observed_concurrent_replacements(tmp_path, monkeypatch, replacement):
+    backup, manifest = _backup(tmp_path)
+    destination = tmp_path / 'secondary'
+    original_sync = DatabaseBackupService._fsync_directory
+    replacements = []
+
+    def fail_after_replacement(path):
+        if Path(path) != destination:
+            original_sync(path)
+            return
+        for source, kind in ((backup, 'backup'), (manifest, 'manifest')):
+            if replacement in (kind, 'both'):
+                target = destination / source.name
+                # Keep the original inode alive, avoiding accidental inode reuse.
+                target.rename(destination / (source.name + '.original'))
+                target.write_bytes(b'concurrent evidence must survive')
+                replacements.append(target)
+        raise OSError('synthetic secondary publication failure')
+
+    monkeypatch.setattr(DatabaseBackupService, '_fsync_directory', staticmethod(fail_after_replacement))
+    with pytest.raises(OSError, match='secondary publication failure'):
+        copy_verified_backup(backup_path=backup, manifest_path=manifest, destination_directory=destination)
+    assert replacements
+    for target in replacements:
+        assert target.read_bytes() == b'concurrent evidence must survive'
+    assert backup.is_file() and manifest.is_file()
