@@ -314,6 +314,23 @@ void main() {
       await tester.tap(openArtifact);
       await tester.pump();
       await _until(tester, find.byKey(const Key('rebound25-artifact-detail')));
+      final riskLoad = find.byKey(const Key('rebound25-artifact-risk-load'));
+      await tester.ensureVisible(riskLoad);
+      await tester.tap(riskLoad);
+      await tester.pump();
+      await _until(
+        tester,
+        find.byKey(const Key('rebound25-artifact-risk-result')),
+      );
+      final foreignRisk = (await tester.runAsync(
+        () => client.get(
+          Uri.parse(
+            '$_base/api/v1/research/strategies/rebound25/artifacts/${artifact.artifactHash}/closed-trade-risk',
+          ),
+          headers: {'Authorization': 'Bearer ${second.$2}'},
+        ),
+      ))!;
+      expect(foreignRisk.statusCode, 404);
       await tester.enterText(
         find.byKey(const Key('rebound25-review-thesis')),
         'Human question about an artificial rebound calculation',

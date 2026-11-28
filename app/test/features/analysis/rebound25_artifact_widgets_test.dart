@@ -35,6 +35,37 @@ class _Artifacts extends Rebound25ArtifactService {
   bool failMore = false;
   Future<Rebound25ArtifactPage>? pendingMore;
   final cursors = <String?>[];
+  int riskCalls = 0;
+  bool failRisk = false;
+  Future<Rebound25ClosedTradeRisk>? pendingRisk;
+  @override
+  Future<Rebound25ClosedTradeRisk> loadClosedTradeRisk(
+    Rebound25Artifact artifact,
+  ) async {
+    riskCalls++;
+    if (failRisk) {
+      failRisk = false;
+      throw StateError('Synthetic interruption');
+    }
+    return pendingRisk ??
+        Rebound25ClosedTradeRisk(
+          closedTradeCount: 1,
+          winCount: 0,
+          lossCount: 1,
+          flatCount: 0,
+          grossProfit: 0,
+          grossLoss: -artifact.result.totalNetPnl,
+          totalNetPnl: artifact.result.totalNetPnl,
+          maxClosedTradeDrawdown: -artifact.result.totalNetPnl,
+          profitFactor: 0,
+          winRate: 0,
+          availableAt: artifact.createdAt,
+          seriesAsOf: DateTime.utc(2026, 2, 9, 18),
+          reportGeneratedAt: DateTime.now().toUtc(),
+          currency: 'USD',
+        );
+  }
+
   @override
   Future<Rebound25ArtifactPage> listPage({String? before}) async {
     cursors.add(before);
@@ -120,6 +151,83 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 }
 
 void main() {
+  testWidgets(
+    'risk is explicit, retryable and labelled as closed artificial trades',
+    (tester) async {
+      _owner(1);
+      final service = _Artifacts()..failRisk = true;
+      await tester.pumpWidget(
+        _surface(Rebound25ArtifactHistoryPanel(service: service)),
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-load'));
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        ValueKey('rebound25-artifact-open-${_artifact().artifactHash}'),
+      );
+      await tester.pumpAndSettle();
+      expect(service.riskCalls, 0);
+      await _tap(tester, const Key('rebound25-artifact-risk-load'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('rebound25-artifact-risk-error')),
+        findsOneWidget,
+      );
+      await _tap(tester, const Key('rebound25-artifact-risk-load'));
+      await tester.pumpAndSettle();
+      expect(service.riskCalls, 2);
+      expect(
+        find.byKey(const Key('rebound25-artifact-risk-result')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Excluye posiciones abiertas y movimientos intradiarios',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+  for (final changeOwner in [true, false]) {
+    testWidgets(
+      'late risk ignored after ${changeOwner ? 'owner change' : 'same artifact reload'}',
+      (tester) async {
+        _owner(1);
+        final pending = Completer<Rebound25ClosedTradeRisk>();
+        final service = _Artifacts()..pendingRisk = pending.future;
+        await tester.pumpWidget(
+          _surface(Rebound25ArtifactHistoryPanel(service: service)),
+        );
+        await _tap(tester, const Key('rebound25-artifact-history-load'));
+        await tester.pumpAndSettle();
+        final open = ValueKey(
+          'rebound25-artifact-open-${_artifact().artifactHash}',
+        );
+        await _tap(tester, open);
+        await tester.pumpAndSettle();
+        await _tap(tester, const Key('rebound25-artifact-risk-load'));
+        if (changeOwner) {
+          _owner(2);
+          await tester.pump();
+        } else {
+          await _tap(tester, open);
+          await tester.pump();
+        }
+        final completed = await _Artifacts().loadClosedTradeRisk(_artifact());
+        pending.complete(completed);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('rebound25-artifact-risk-result')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('rebound25-artifact-risk-loading')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets(
     'load more retains entries and retries identical cursor after failure',
     (tester) async {

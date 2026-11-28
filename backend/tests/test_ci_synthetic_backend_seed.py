@@ -65,6 +65,8 @@ def test_seed_never_reuses_existing_state(tmp_path, harness):
     ("/api/v1/research/strategies/rebound25/artifacts/" + "a" * 64, "DELETE", False),
     ("/api/v1/research/strategies/rebound25/artifacts/" + "a" * 64 + "/research-cycle", "POST", True),
     ("/api/v1/research/strategies/rebound25/artifacts/live", "POST", False),
+    ("/api/v1/research/strategies/rebound25/artifacts/" + "a" * 64 + "/closed-trade-risk", "GET", True),
+    ("/api/v1/research/strategies/rebound25/artifacts/" + "a" * 64 + "/closed-trade-risk", "POST", False),
     ("/api/v1/auth/register", "POST", True),
     ("/api/v1/auth/token", "POST", True),
     ("/api/v1/market/history/persisted", "GET", True),

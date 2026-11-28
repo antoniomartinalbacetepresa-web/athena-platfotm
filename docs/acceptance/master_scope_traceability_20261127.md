@@ -569,3 +569,38 @@ compara lstat, evitando borrar reemplazos observados o symlinks ajenos. No afirm
 atomicidadfrente aescritores externos quenorespeten elprotocolo entrelstat/unlink.
 Pruebas secundarias completas se incorporan aWindows obligatorio, incluyendola
 apertura exclusiva yprotección de reemplazos. No cambialaprogramación horaria.
+
+
+### Riesgo monetario de cierres sintéticos — 28/11/2026
+
+Partida remota9548e8107f5db9dc17784961e902f9cb5ee185b5, CIpush46173240478
+superada:5207backend,1239Flutter,292Chrome,1HTTP y89Windows. Canónicos/AGENTS,
+main yprogramación horaria conservados. CORE012/PRODUCT024 siguen pendientes de
+aceptación real/OOS, sin porcentajes nuevos.
+
+Se añade GET privado artifacts/{hash}/closed-trade-risk desdeartefacto validado
+yrecalculado, sincliente-precios ninuevasfilas. Drawdownmonetario porcierres
+netos tras costes, pico inicial0, ganancias/pérdidas agregadas, PF/winrate nulos
+cuando nohay denominador. Excluye abiertos/intradiario/capitalnormalizado: noes
+riesgo total decartera, rentabilidad ajustada ovalidación OOS. Guarda identidad y
+huella delresultado original; no modificaelartefacto ni suhash. availableAt es
+la disponibilidad delINPUT; reportGeneratedAt eselcálculo actual, sinretrofechar.
+
+Flutter verificavínculo,cuentas,aritmética,flags yfechas; consulta explícita con
+carga/error/retry. Cambio desesión odetalle descarta respuestas tardías incluso
+alrecargar mismoartefacto. E2E Chrome añadeconsulta real yotroowner404. Backend
+96regresionesfocales superadas,22 nuevas deestadística/overflow/identidad/PIT/
+autenticación/tamper. Pruebas Flutter escritas, pendientes deCI deesteSHA;
+noejecución local porcacheincompleta. Windows incorporaelcontrato nuevo.
+
+Automatizaciónúltimorun274e2bc8-b4d8-8333-ad35-044549a04e78 de20:04Madrid:
+informa0commits/0pruebas, sinhaber invocadooperacionesGitHub peseadescubrirlas.
+No permiteinferir permiso ausente niconexión efectiva deejecutor. LaAPIexpuesta
+sigue sincampo paraadjuntar environmentConfigId ala tarea existente: autonomía
+productiva noacreditada. Sin cambiosdeprompt/schedule/duplicados.
+
+Cola24h: comprobarCI exacta; comparar diagnósticos deconfiguracionesguardadas
+sinranking/promoción ni falsoalpha; OOS/walkforward reproducible; contabilidad
+Portfolio simulado separada; evidencia derechos/PIT365TwelveData ystaging.
+Capital.com sincuenta niaccionesreales/contratoEspaña verificados. Ejecuciónreal
+deshabilitada; alcance motorautónomo/IBKR conservado, no declaradofinalizado.

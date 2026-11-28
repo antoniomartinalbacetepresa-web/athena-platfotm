@@ -25,6 +25,52 @@ class _Rebound25ArtifactHistoryPanelState
   List<Rebound25ArtifactEntry>? _entries;
   Rebound25Artifact? _detail;
   String? _nextCursor;
+  Rebound25ClosedTradeRisk? _risk;
+  bool _riskLoading = false, _riskFailed = false;
+  int _riskOperation = 0;
+  void _clearRisk() {
+    _riskOperation++;
+    _risk = null;
+    _riskLoading = _riskFailed = false;
+  }
+
+  Future<void> _loadRisk() async {
+    final artifact = _detail;
+    if (artifact == null ||
+        _riskLoading ||
+        !AuthSession.instance.isAuthenticated) {
+      return;
+    }
+    final generation = _generation, operation = ++_riskOperation;
+    setState(() {
+      _riskLoading = true;
+      _riskFailed = false;
+      _risk = null;
+    });
+    try {
+      final risk = await _service.loadClosedTradeRisk(artifact);
+      if (!mounted ||
+          generation != _generation ||
+          operation != _riskOperation) {
+        return;
+      }
+      setState(() {
+        _risk = risk;
+        _riskLoading = false;
+      });
+    } catch (_) {
+      if (!mounted ||
+          generation != _generation ||
+          operation != _riskOperation) {
+        return;
+      }
+      setState(() {
+        _riskLoading = false;
+        _riskFailed = true;
+      });
+    }
+  }
+
   bool _loading = false;
   bool _failed = false;
   int _generation = 0;
@@ -39,6 +85,7 @@ class _Rebound25ArtifactHistoryPanelState
 
   void _clear() {
     ++_generation;
+    _clearRisk();
     _entries = null;
     _nextCursor = null;
     _detail = null;
@@ -79,6 +126,7 @@ class _Rebound25ArtifactHistoryPanelState
       _loading = true;
       _failed = false;
       _detail = null;
+      _clearRisk();
       if (hash == null && !more) {
         _entries = null;
         _nextCursor = null;
@@ -214,6 +262,28 @@ class _Rebound25ArtifactHistoryPanelState
           SelectableText(
             'Huella del resultado: ${_detail!.result.resultFingerprint}',
           ),
+          TextButton(
+            key: const Key('rebound25-artifact-risk-load'),
+            onPressed: _riskLoading ? null : _loadRisk,
+            child: const Text('CALCULAR RIESGO ENTRE CIERRES SIMULADOS'),
+          ),
+          if (_riskLoading)
+            const LinearProgressIndicator(
+              key: Key('rebound25-artifact-risk-loading'),
+            ),
+          if (_riskFailed)
+            const Text(
+              'No se pudo verificar el riesgo de cierres. Reintenta la consulta.',
+              key: Key('rebound25-artifact-risk-error'),
+            ),
+          if (_risk != null)
+            Text(
+              'Drawdown entre cierres simulados: ${_risk!.maxClosedTradeDrawdown.toStringAsFixed(2)} ${_risk!.currency}. '
+              'Excluye posiciones abiertas y movimientos intradiarios. No es drawdown de cartera ni está normalizado por capital. '
+              'Fuente disponible desde ${_risk!.availableAt.toIso8601String()}; '
+              'informe recalculado ${_risk!.reportGeneratedAt.toIso8601String()}.',
+              key: const Key('rebound25-artifact-risk-result'),
+            ),
           Rebound25ArtifactReviewForm(
             key: ValueKey(_detail!.artifactHash),
             artifact: _detail!,

@@ -38,6 +38,31 @@ class Rebound25Artifact extends Rebound25ArtifactEntry {
   final Rebound25ResearchResult result;
 }
 
+/// Monetary drawdown between closed artificial trades, not portfolio equity risk.
+class Rebound25ClosedTradeRisk {
+  const Rebound25ClosedTradeRisk({
+    required this.closedTradeCount,
+    required this.winCount,
+    required this.lossCount,
+    required this.flatCount,
+    required this.grossProfit,
+    required this.grossLoss,
+    required this.totalNetPnl,
+    required this.maxClosedTradeDrawdown,
+    required this.profitFactor,
+    required this.winRate,
+    required this.availableAt,
+    required this.seriesAsOf,
+    required this.reportGeneratedAt,
+    required this.currency,
+  });
+  final int closedTradeCount, winCount, lossCount, flatCount;
+  final double grossProfit, grossLoss, totalNetPnl, maxClosedTradeDrawdown;
+  final double? profitFactor, winRate;
+  final DateTime availableAt, seriesAsOf, reportGeneratedAt;
+  final String currency;
+}
+
 class Rebound25ArtifactService {
   Rebound25ArtifactService({
     String baseUrl = const String.fromEnvironment(
@@ -293,6 +318,119 @@ class Rebound25ArtifactService {
       throw const FormatException('Artefacto privado incompatible.');
     }
     return artifact;
+  }
+
+  Future<Rebound25ClosedTradeRisk> loadClosedTradeRisk(
+    Rebound25Artifact artifact,
+  ) async {
+    if (!_artifactHashPattern.hasMatch(artifact.artifactHash) ||
+        !artifact.createdAt.isUtc ||
+        artifact.createdAt.isAfter(DateTime.now().toUtc())) {
+      throw const FormatException('Artefacto de riesgo inválido.');
+    }
+    final data = await _send(
+      'GET',
+      '/${artifact.artifactHash}/closed-trade-risk',
+    );
+    const failure = FormatException(
+      'Riesgo de cierres sintéticos no verificable.',
+    );
+    DateTime instant(Object? value) {
+      if (value is! String ||
+          !RegExp(
+            r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$',
+          ).hasMatch(value)) {
+        throw failure;
+      }
+      final parsed = DateTime.tryParse(value);
+      if (parsed == null ||
+          !parsed.isUtc ||
+          parsed.isAfter(DateTime.now().toUtc()) ||
+          parsed.toIso8601String().substring(0, 19) != value.substring(0, 19)) {
+        throw failure;
+      }
+      return parsed;
+    }
+
+    int count(Object? value) {
+      if (value is! int || value < 0 || value > 5000) {
+        throw failure;
+      }
+      return value;
+    }
+
+    double number(Object? value, {bool signed = false}) {
+      if (value is! num || !value.isFinite || (!signed && value < 0)) {
+        throw failure;
+      }
+      return value.toDouble();
+    }
+
+    bool same(double a, double b) =>
+        a.isFinite &&
+        b.isFinite &&
+        (a - b).abs() <= 1e-8 * (1 + a.abs() + b.abs());
+    final available = instant(data['availableAt']),
+        series = instant(data['seriesAsOf']),
+        generated = instant(data['reportGeneratedAt']);
+    final total = count(data['closedTradeCount']),
+        wins = count(data['winCount']),
+        losses = count(data['lossCount']),
+        flats = count(data['flatCount']);
+    final profit = number(data['grossProfit']),
+        loss = number(data['grossLoss']),
+        net = number(data['totalNetPnl'], signed: true),
+        drawdown = number(data['maxClosedTradeDrawdown']);
+    final factor = data['profitFactor'] == null
+        ? null
+        : number(data['profitFactor']);
+    final rate = data['winRate'] == null ? null : number(data['winRate']);
+    if (data['schema'] != 'athena.synthetic-closed-trade-risk.v1' ||
+        data['artifactHash'] != artifact.artifactHash ||
+        data['resultFingerprint'] != artifact.result.resultFingerprint ||
+        data['instrumentId'] != artifact.result.instrumentId ||
+        data['currency'] != artifact.result.currency ||
+        data['basis'] != 'closed_trade_net_pnl_excludes_open_positions' ||
+        data['grossAmountsBasis'] !=
+            'positive_and_absolute_negative_net_pnl_after_costs' ||
+        data['availabilityBasis'] !=
+            'artifact_created_at_not_report_generation' ||
+        generated.isBefore(available) ||
+        data['capitalNormalized'] != false ||
+        data['fullEquityDrawdownAvailable'] != false ||
+        !available.isAtSameMomentAs(artifact.createdAt) ||
+        series.isAfter(available) ||
+        total != artifact.result.tradeCount ||
+        total != wins + losses + flats ||
+        !same(net, artifact.result.totalNetPnl) ||
+        !same(net, profit - loss) ||
+        (wins == 0 ? profit != 0 : profit <= 0) ||
+        (losses == 0 ? loss != 0 : loss <= 0) ||
+        drawdown > loss + 1e-8 ||
+        (loss == 0
+            ? factor != null
+            : factor == null || !same(factor, profit / loss)) ||
+        (total == 0
+            ? rate != null
+            : rate == null || !same(rate, wins / total))) {
+      throw failure;
+    }
+    return Rebound25ClosedTradeRisk(
+      closedTradeCount: total,
+      winCount: wins,
+      lossCount: losses,
+      flatCount: flats,
+      grossProfit: profit,
+      grossLoss: loss,
+      totalNetPnl: net,
+      maxClosedTradeDrawdown: drawdown,
+      profitFactor: factor,
+      winRate: rate,
+      availableAt: available,
+      seriesAsOf: series,
+      reportGeneratedAt: generated,
+      currency: artifact.result.currency,
+    );
   }
 
   Future<List<Rebound25ArtifactEntry>> list() async => (await listPage()).items;

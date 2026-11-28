@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/features/analysis/services/rebound25_artifact_service.dart';
+import 'package:app/features/analysis/services/rebound25_research_service.dart';
 import 'package:app/features/auth/models/auth_account.dart';
 import 'package:app/features/auth/services/auth_session.dart';
 import 'package:app/features/auth/services/auth_token_store.dart';
@@ -57,7 +58,144 @@ Map<String, dynamic> _index(Map<String, dynamic> detail) => {
     },
   ],
 };
+Rebound25Artifact _riskArtifact() {
+  final data = _data();
+  return Rebound25Artifact(
+    artifactHash: data['artifactHash'] as String,
+    createdAt: DateTime.parse(data['createdAt'] as String),
+    result: Rebound25ResearchResult.fromJson(
+      data['result'] as Map<String, dynamic>,
+      request: data['request'] as Map<String, dynamic>,
+    ),
+  );
+}
+
+Map<String, dynamic> _riskData() {
+  final artifact = _riskArtifact(), data = _data();
+  return {
+    ...data,
+    'schema': 'athena.synthetic-closed-trade-risk.v1',
+    'resultFingerprint': artifact.result.resultFingerprint,
+    'instrumentId': artifact.result.instrumentId,
+    'currency': artifact.result.currency,
+    'availableAt': artifact.createdAt.toIso8601String(),
+    'seriesAsOf': (data['result'] as Map)['asOf'],
+    'reportGeneratedAt': DateTime.now().toUtc().toIso8601String(),
+    'availabilityBasis': 'artifact_created_at_not_report_generation',
+    'basis': 'closed_trade_net_pnl_excludes_open_positions',
+    'grossAmountsBasis': 'positive_and_absolute_negative_net_pnl_after_costs',
+    'closedTradeCount': 1,
+    'winCount': 0,
+    'lossCount': 1,
+    'flatCount': 0,
+    'grossProfit': 0.0,
+    'grossLoss': -artifact.result.totalNetPnl,
+    'totalNetPnl': artifact.result.totalNetPnl,
+    'maxClosedTradeDrawdown': -artifact.result.totalNetPnl,
+    'profitFactor': 0.0,
+    'winRate': 0.0,
+    'capitalNormalized': false,
+    'fullEquityDrawdownAvailable': false,
+  };
+}
+
 void main() {
+  test('closed trade risk is authenticated and bound to the stored artificial calculation', () async {
+    final session = AuthSession.forTesting(_Store());
+    _owner(session, 1);
+    final artifact = _riskArtifact();
+    final service = Rebound25ArtifactService(
+      session: session,
+      client: MockClient((request) async {
+        expect(
+          request.url.path.endsWith(
+            '/${artifact.artifactHash}/closed-trade-risk',
+          ),
+          isTrue,
+        );
+        expect(request.headers['Authorization'], 'Bearer fixture-1');
+        return _response(_riskData());
+      }),
+    );
+    final risk = await service.loadClosedTradeRisk(artifact);
+    expect(risk.lossCount, 1);
+    expect(risk.maxClosedTradeDrawdown, -artifact.result.totalNetPnl);
+    expect(risk.winRate, 0);
+    expect(risk.currency, 'USD');
+  });
+  for (final field in [
+    'schema',
+    'grossAmountsBasis',
+    'artifactHash',
+    'resultFingerprint',
+    'instrumentId',
+    'currency',
+    'availableAt',
+    'seriesAsOf',
+    'reportGeneratedAt',
+    'availabilityBasis',
+    'closedTradeCount',
+    'winCount',
+    'grossLoss',
+    'profitFactor',
+    'winRate',
+    'maxClosedTradeDrawdown',
+    'capitalNormalized',
+    'fullEquityDrawdownAvailable',
+    'ordersEnabled',
+  ]) {
+    test('closed trade risk rejects corrupted $field', () async {
+      final session = AuthSession.forTesting(_Store());
+      _owner(session, 1);
+      final data = _riskData();
+      final changes = <String, dynamic>{
+        'schema': 'future',
+        'grossAmountsBasis': 'gross_before_costs',
+        'artifactHash': 'f' * 64,
+        'resultFingerprint': 'f' * 64,
+        'instrumentId': 'REAL',
+        'currency': 'EUR',
+        'availableAt': DateTime.now().toUtc().toIso8601String(),
+        'seriesAsOf': '2026-02-30T18:00:00Z',
+        'reportGeneratedAt': '2026-02-01T00:00:00Z',
+        'availabilityBasis': 'report_generated_at',
+        'closedTradeCount': 2,
+        'winCount': 1,
+        'grossLoss': 0,
+        'profitFactor': null,
+        'winRate': 1,
+        'maxClosedTradeDrawdown': -1,
+        'capitalNormalized': true,
+        'fullEquityDrawdownAvailable': true,
+        'ordersEnabled': true,
+      };
+      data[field] = changes[field];
+      final service = Rebound25ArtifactService(
+        session: session,
+        client: MockClient((_) async => _response(data)),
+      );
+      await expectLater(
+        service.loadClosedTradeRisk(_riskArtifact()),
+        throwsFormatException,
+      );
+    });
+  }
+  test('risk response from previous authority is rejected', () async {
+    final session = AuthSession.forTesting(_Store());
+    _owner(session, 1);
+    final service = Rebound25ArtifactService(
+      session: session,
+      client: MockClient((_) async {
+        _owner(session, 2);
+        return _response(_riskData());
+      }),
+    );
+    await expectLater(
+      service.loadClosedTradeRisk(_riskArtifact()),
+      throwsStateError,
+    );
+  });
+
   test(
     'keyset pages bind cursor to final item and authenticate each page',
     () async {
@@ -194,7 +332,9 @@ void main() {
     final data = _data();
     final bodies = <String>[];
     final client = MockClient((request) async {
-      if (request.method == 'GET') return _response(data);
+      if (request.method == 'GET') {
+        return _response(data);
+      }
       bodies.add(request.body);
       if (bodies.length == 1) {
         throw http.ClientException('Synthetic interruption');
