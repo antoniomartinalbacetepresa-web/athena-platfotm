@@ -138,8 +138,11 @@ class DatabaseBackupService:
 
             # Verify-and-retain is not crash-safe unless the new pair has
             # reached stable storage before older recovery points are pruned.
+            # Windows _commit (os.fsync) requires a writable descriptor.
+            # Only our own staging pair is opened for update; the live source
+            # and any existing published backup remain read-only/unmodified.
             for staged_path in (temporary_backup, temporary_manifest):
-                with staged_path.open("rb") as staged_file:
+                with staged_path.open("r+b") as staged_file:
                     os.fsync(staged_file.fileno())
 
             # Hard-link publication never overwrites concurrent evidence.

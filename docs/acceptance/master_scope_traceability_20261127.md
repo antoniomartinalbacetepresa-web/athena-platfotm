@@ -519,3 +519,12 @@ porusar AuthSession.forTesting conparámetro nombrado envez delposicional vigent
 Se corrigen ambas llamadas sinmodificar AuthSession ni desactivarpruebas. La
 validaciónWindows delmismo workflow se amplía a artefactos, paginación ybackup,
 además deledger/cierre. Resultado nativo deestaampliación pendiente delSHAfinal.
+
+
+Windows ampliado01f54d3/run46171947859 encontró defecto real previo:backup
+abría staging rb yfsync/_commit fallabaEBADF(66passed/1failed). Reproducido en
+Linux mediante regresión que exige descriptor escribible sin cambiarbytes:
+1falló/2pasaron antesdelarreglo. Se abre sólo lapareja stagingpropia r+b,
+conservando fuente readonly, fsyncobligatorio, publicaciónexclusiva yrollback.
+Se añaden pruebasde falloenprimero/segundoflush sinpublicar parincompleto y
+se mantienen enWindows obligatorio. No seomiteelcontrol deflush alfallar.

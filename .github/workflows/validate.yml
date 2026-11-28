@@ -82,6 +82,7 @@ jobs:
           tests/test_rebound25_artifacts_api.py
           tests/test_rebound25_artifact_lifecycle.py
           tests/test_rebound25_artifact_pagination.py
+          tests/test_database_backup_writable_flush.py
 
       - name: Upload Windows ledger test results
         if: always()
