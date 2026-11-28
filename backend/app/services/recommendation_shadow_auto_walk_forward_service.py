@@ -137,10 +137,10 @@ class RecommendationShadowAutoWalkForwardService:
             train_end, validation_end, test_end = boundaries
             if not train_end < validation_end < test_end <= cutoff:
                 raise ValueError("El fold debe cumplir train < validation < test <= as_of.")
-            # Expanding folds can overlap or share validation/test endpoints.
-            # No boundary may retreat, and the complete fold must advance.
+            # Expanding folds can overlap or share validation endpoints.
+            # Test endpoints must strictly advance, as required by the evaluator.
             if previous is not None and (
-                boundaries == previous or any(
+                test_end <= previous[2] or any(
                     current < earlier for current, earlier in zip(boundaries, previous)
                 )
             ):

@@ -730,3 +730,19 @@ funcional adicional. Las CI de esta sesión deben consultarse por SHA exacto.
 Siguiente: comprobar integrales; auditar transición planner/evaluador de folds
 con extremos temporales compartidos y conjuntos densos, sin declarar evidencia
 independiente; después evaluación OOS y controles de simulación del inventario.
+
+
+### Folds densos: compatibilidad planner/evaluador — 29/11/2026 Madrid
+
+Una regresión de integración reprodujo cortes finales repetidos cuando varias
+filas comparten fecha: el planner los contaba pero el evaluador real los rechazaba.
+Se conserva el primer corte y solo se proponen cortes finales estrictamente
+posteriores. Auto-walk-forward rechaza planes externos con cortes finales iguales;
+las ventanas pueden solaparse y compartir fin de validación. La regresión positiva
+previa de extremos compartidos se restringe a validación y se añade rechazo de
+corte final repetido, alineando el contrato con el evaluador existente.
+707 regresiones conjuntas cloud superadas. El SHA anterior 6d475abe superó
+5457 pruebas backend cloud; la integral posterior y Actions de este lote quedan
+por verificar al publicar. No se deduce independencia OOS ni rentabilidad.
+Próximo lote: evidencia OOS con parámetros predeclarados y control de simulación;
+los bloqueos externos y el estado de aceptación anteriores siguen vigentes.

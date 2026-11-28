@@ -104,3 +104,24 @@ def test_valid_large_integers_are_not_arbitrarily_capped():
         'minimumTestRows':10**30,'stepRows':10**30,'maximumFolds':10**30}
     assert result['horizonDays'] == 10**30 and result['readyFoldCount'] == 0
     assert dataset.calls == 1 and split.calls == 0
+
+
+def test_dense_feature_times_produce_folds_accepted_by_real_evaluator_contract():
+    from datetime import timedelta
+    from app.services.recommendation_shadow_walk_forward_service import RecommendationShadowWalkForwardService
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        {'dataCutoffAt': (start + timedelta(days=day)).isoformat()}
+        for day, count in enumerate([1, 1, 1, 10, 1, 1, 1, 10, 1, 1])
+        for _ in range(count)
+    ]
+    plan = Plan(
+        dataset_service=Dataset({'rows': rows, 'rowCount': len(rows)}),
+        split_service=Split({'train': 20, 'validation': 20, 'test': 20, 'purged': 0}),
+        minimum_train_rows=1, minimum_validation_rows=3, minimum_test_rows=3,
+        step_rows=1, maximum_folds=10,
+    ).build(as_of=CUTOFF, horizon_days=1)
+    evaluator = RecommendationShadowWalkForwardService.__new__(RecommendationShadowWalkForwardService)
+    normalized = evaluator._validate_folds(plan['folds'])
+    assert len(normalized) >= 2
+    assert len({fold['as_of'] for fold in normalized}) == len(normalized)

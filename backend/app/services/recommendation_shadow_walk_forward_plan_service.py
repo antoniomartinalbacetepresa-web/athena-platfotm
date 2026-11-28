@@ -198,7 +198,10 @@ class RecommendationShadowWalkForwardPlanService:
             train_end = grouped[train_index][0]
             validation_end = grouped[validation_index][0]
             test_end = grouped[test_index][0]
-            if train_end < validation_end < test_end:
+            # The evaluator requires strictly advancing test cutoffs. Dense
+            # timestamp groups can otherwise generate repeated test endpoints.
+            if (train_end < validation_end < test_end
+                    and (not proposals or test_end > proposals[-1]["as_of"])):
                 proposals.append(
                     {
                         "train_end": train_end,

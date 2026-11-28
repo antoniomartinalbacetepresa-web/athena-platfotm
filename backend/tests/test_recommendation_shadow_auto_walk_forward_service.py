@@ -182,11 +182,10 @@ def test_ordered_list_horizons_keep_existing_callers_and_exact_counts():
 
 
 
-def test_valid_expanding_folds_can_share_validation_and_test_endpoints():
+def test_valid_expanding_folds_can_share_validation_endpoints():
     def shared_endpoints(plan):
         for fold in plan["folds"]:
             fold["validation_end"] = datetime(2024, 2, 10, tzinfo=timezone.utc)
-            fold["as_of"] = datetime(2024, 3, 10, tzinfo=timezone.utc)
         return plan
 
     multi = FakeMultiHorizonService()
@@ -206,5 +205,17 @@ def test_backward_test_boundary_is_rejected_even_when_train_advances():
     with pytest.raises(ValueError, match="ordenados"):
         RecommendationShadowAutoWalkForwardService(
             plan_service=ModifiedPlanService(retreat), multi_horizon_service=multi,
+        ).evaluate(as_of=datetime(2025, 1, 1, tzinfo=timezone.utc), horizons=(7,))
+    assert multi.calls == []
+
+
+def test_shared_test_endpoints_are_rejected_before_real_evaluator():
+    def repeated_end(plan):
+        plan["folds"][1]["as_of"] = plan["folds"][0]["as_of"]
+        return plan
+    multi = FakeMultiHorizonService()
+    with pytest.raises(ValueError, match="ordenados"):
+        RecommendationShadowAutoWalkForwardService(
+            plan_service=ModifiedPlanService(repeated_end), multi_horizon_service=multi,
         ).evaluate(as_of=datetime(2025, 1, 1, tzinfo=timezone.utc), horizons=(7,))
     assert multi.calls == []
