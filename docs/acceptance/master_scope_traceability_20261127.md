@@ -715,3 +715,18 @@ predeclarados; límites/contabilidad simulada separados del capital real. Persis
 licencia/PIT/365 días, compatibilidad contractual de Capital.com, staging y
 ejecutor horario como dependencias. Sin cambio del inventario de aceptación
 operativa, sin porcentaje global ni fecha de finalización certificables.
+
+
+### Acceso directo al evaluador walk-forward — 29/11/2026 Madrid
+
+Se validan mínimo de folds, horizonte y contenedores antes de construir splits
+o ajustar candidatos. Regresión previa: 10 fallidas y 9 superadas; después,
+705 pruebas conjuntas cloud superadas. Se conservan orden temporal estricto,
+particiones purgadas y modo analítico sin promoción automática. La calibración
+y multihorizonte están publicados en a77bd106; 856ec72a restaura íntegramente
+el checkpoint tras una transferencia truncada, con blob Git verificado
+8a4d6be0131b1e808ff6337a44c119cbf3685eb1. No contar esa reparación como capacidad
+funcional adicional. Las CI de esta sesión deben consultarse por SHA exacto.
+Siguiente: comprobar integrales; auditar transición planner/evaluador de folds
+con extremos temporales compartidos y conjuntos densos, sin declarar evidencia
+independiente; después evaluación OOS y controles de simulación del inventario.

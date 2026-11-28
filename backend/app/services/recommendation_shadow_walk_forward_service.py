@@ -44,7 +44,7 @@ class RecommendationShadowWalkForwardService:
         | None = None,
         minimum_evaluated_folds: int = 3,
     ) -> None:
-        if minimum_evaluated_folds < 2:
+        if type(minimum_evaluated_folds) is not int or minimum_evaluated_folds < 2:
             raise ValueError("minimum_evaluated_folds debe ser al menos 2.")
         self._candidate_service = (
             candidate_service
@@ -66,7 +66,7 @@ class RecommendationShadowWalkForwardService:
             if macro_comparison_service is not None
             else RecommendationShadowMacroCandidateComparisonService()
         )
-        self._minimum_evaluated_folds = int(minimum_evaluated_folds)
+        self._minimum_evaluated_folds = minimum_evaluated_folds
 
     def evaluate(
         self,
@@ -74,7 +74,7 @@ class RecommendationShadowWalkForwardService:
         folds: list[dict[str, datetime]],
         horizon_days: int,
     ) -> dict[str, Any]:
-        if horizon_days <= 0:
+        if type(horizon_days) is not int or horizon_days <= 0:
             raise ValueError("horizon_days debe ser positivo.")
         normalized = self._validate_folds(folds)
 
@@ -275,11 +275,13 @@ class RecommendationShadowWalkForwardService:
         self,
         folds: list[dict[str, datetime]],
     ) -> list[dict[str, datetime]]:
-        if len(folds) < 2:
+        if not isinstance(folds, list) or len(folds) < 2:
             raise ValueError("Se requieren al menos dos folds walk-forward.")
         normalized: list[dict[str, datetime]] = []
         previous_as_of: datetime | None = None
         for index, fold in enumerate(folds):
+            if not isinstance(fold, dict):
+                raise ValueError(f"folds[{index}] debe ser un objeto temporal.")
             try:
                 train_end = self._aware_utc(
                     fold["train_end"], f"folds[{index}].train_end"
