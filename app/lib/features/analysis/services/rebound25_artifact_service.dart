@@ -34,8 +34,10 @@ class Rebound25Artifact extends Rebound25ArtifactEntry {
     required super.artifactHash,
     required super.createdAt,
     required this.result,
+    this.parameters = const {},
   });
   final Rebound25ResearchResult result;
+  final Map<String, dynamic> parameters;
 }
 
 /// Monetary drawdown between closed artificial trades, not portfolio equity risk.
@@ -61,6 +63,29 @@ class Rebound25ClosedTradeRisk {
   final double? profitFactor, winRate;
   final DateTime availableAt, seriesAsOf, reportGeneratedAt;
   final String currency;
+}
+
+class Rebound25ClosedTradeComparison {
+  Rebound25ClosedTradeComparison({
+    required this.left,
+    required this.right,
+    required this.deltaNetPnl,
+    required this.deltaMaxClosedTradeDrawdown,
+    required List<String> changedParameters,
+    required this.sameCostAssumptions,
+    required this.samePositionUnits,
+    required this.reportGeneratedAt,
+    Map<String, dynamic> leftParameters = const {},
+    Map<String, dynamic> rightParameters = const {},
+  }) : changedParameters = List.unmodifiable(changedParameters),
+       leftParameters = Map.unmodifiable(leftParameters),
+       rightParameters = Map.unmodifiable(rightParameters);
+  final Rebound25ClosedTradeRisk left, right;
+  final double deltaNetPnl, deltaMaxClosedTradeDrawdown;
+  final List<String> changedParameters;
+  final Map<String, dynamic> leftParameters, rightParameters;
+  final bool sameCostAssumptions, samePositionUnits;
+  final DateTime reportGeneratedAt;
 }
 
 class Rebound25ArtifactService {
@@ -238,6 +263,9 @@ class Rebound25ArtifactService {
       artifactHash: entry.artifactHash,
       createdAt: entry.createdAt,
       result: result,
+      parameters: Map<String, dynamic>.unmodifiable(
+        rawResult['parameters'] as Map<String, dynamic>,
+      ),
     );
   }
 
@@ -332,6 +360,14 @@ class Rebound25ArtifactService {
       'GET',
       '/${artifact.artifactHash}/closed-trade-risk',
     );
+    return _parseRisk(data, artifact);
+  }
+
+  Rebound25ClosedTradeRisk _parseRisk(
+    Map<String, dynamic> data,
+    Rebound25Artifact artifact,
+  ) {
+    _flags(data);
     const failure = FormatException(
       'Riesgo de cierres sintéticos no verificable.',
     );
@@ -366,10 +402,7 @@ class Rebound25ArtifactService {
       return value.toDouble();
     }
 
-    bool same(double a, double b) =>
-        a.isFinite &&
-        b.isFinite &&
-        (a - b).abs() <= 1e-8 * (1 + a.abs() + b.abs());
+    bool same(double a, double b) => _sameRiskNumber(a, b);
     final available = instant(data['availableAt']),
         series = instant(data['seriesAsOf']),
         generated = instant(data['reportGeneratedAt']);
@@ -430,6 +463,150 @@ class Rebound25ArtifactService {
       seriesAsOf: series,
       reportGeneratedAt: generated,
       currency: artifact.result.currency,
+    );
+  }
+
+  static bool _sameRiskNumber(double a, double b) {
+    if (!a.isFinite || !b.isFinite) {
+      return false;
+    }
+    var scale = 1.0;
+    if (a.abs() > scale) {
+      scale = a.abs();
+    }
+    if (b.abs() > scale) {
+      scale = b.abs();
+    }
+    return (a / scale - b / scale).abs() <= 1e-8;
+  }
+
+  Future<Rebound25ClosedTradeComparison> compareClosedTradeRisk(
+    Rebound25Artifact left,
+    Rebound25Artifact right,
+  ) async {
+    const failure = FormatException('Comparación sintética no verificable.');
+    if (!_artifactHashPattern.hasMatch(left.artifactHash) ||
+        !_artifactHashPattern.hasMatch(right.artifactHash) ||
+        left.artifactHash == right.artifactHash ||
+        !left.createdAt.isUtc ||
+        !right.createdAt.isUtc ||
+        left.createdAt.isAfter(DateTime.now().toUtc()) ||
+        right.createdAt.isAfter(DateTime.now().toUtc()) ||
+        left.result.instrumentId != right.result.instrumentId ||
+        left.result.currency != right.result.currency) {
+      throw failure;
+    }
+    final data = await _send(
+      'GET',
+      '/${left.artifactHash}/compare/${right.artifactHash}',
+    );
+    final leftData = data['left'],
+        rightData = data['right'],
+        changed = data['changedParameters'];
+    if (leftData is! Map<String, dynamic> ||
+        rightData is! Map<String, dynamic> ||
+        changed is! List) {
+      throw failure;
+    }
+    final leftRisk = _parseRisk(leftData, left),
+        rightRisk = _parseRisk(rightData, right);
+    const allowed = {
+      'commission_bps',
+      'lookback_sessions',
+      'max_confirmation_sessions',
+      'max_holding_sessions',
+      'max_volume_participation',
+      'min_average_volume',
+      'min_rebound_pct',
+      'min_relative_volume',
+      'order_units',
+      'slippage_bps',
+      'spread_bps',
+      'stop_loss_pct',
+      'take_profit_pct',
+      'version',
+    };
+    for (final protocol in [left.parameters, right.parameters]) {
+      if (protocol.length != allowed.length ||
+          !allowed.containsAll(protocol.keys)) {
+        throw failure;
+      }
+    }
+    final expectedChanges =
+        allowed
+            .where((key) => left.parameters[key] != right.parameters[key])
+            .toList()
+          ..sort();
+    final parameters = <String>[];
+    for (final value in changed) {
+      if (value is! String ||
+          !allowed.contains(value) ||
+          (parameters.isNotEmpty && parameters.last.compareTo(value) >= 0)) {
+        throw failure;
+      }
+      parameters.add(value);
+    }
+    double number(Object? value) {
+      if (value is! num || !value.isFinite) {
+        throw failure;
+      }
+      return value.toDouble();
+    }
+
+    bool same(double a, double b) => _sameRiskNumber(a, b);
+    final delta = number(data['deltaNetPnl']),
+        drawdown = number(data['deltaMaxClosedTradeDrawdown']);
+    final stamp = data['reportGeneratedAt'];
+    final generated = stamp is String ? DateTime.tryParse(stamp) : null;
+    final sameCosts = !parameters.any(
+      const {'commission_bps', 'spread_bps', 'slippage_bps'}.contains,
+    );
+    final sameUnits = !parameters.contains('order_units');
+    if (data['schema'] != 'athena.synthetic-closed-trade-comparison.v1' ||
+        data['basis'] != 'same_server_fixture_closed_net_pnl_not_alpha' ||
+        data['capitalAndExposureComparable'] != false ||
+        !leftRisk.seriesAsOf.isAtSameMomentAs(rightRisk.seriesAsOf) ||
+        !data.containsKey('strategyWinner') ||
+        data['strategyWinner'] != null ||
+        parameters.length != expectedChanges.length ||
+        !List.generate(
+          parameters.length,
+          (index) => parameters[index] == expectedChanges[index],
+        ).every((same) => same) ||
+        data['sameCostAssumptions'] != sameCosts ||
+        data['samePositionUnits'] != sameUnits ||
+        (parameters.isEmpty !=
+            (left.result.parametersFingerprint ==
+                right.result.parametersFingerprint)) ||
+        !same(delta, rightRisk.totalNetPnl - leftRisk.totalNetPnl) ||
+        !same(
+          drawdown,
+          rightRisk.maxClosedTradeDrawdown - leftRisk.maxClosedTradeDrawdown,
+        ) ||
+        stamp is! String ||
+        !RegExp(
+          r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$',
+        ).hasMatch(stamp) ||
+        generated == null ||
+        !generated.isUtc ||
+        generated.isAfter(DateTime.now().toUtc()) ||
+        generated.toIso8601String().substring(0, 19) !=
+            stamp.substring(0, 19) ||
+        generated.isBefore(leftRisk.reportGeneratedAt) ||
+        generated.isBefore(rightRisk.reportGeneratedAt)) {
+      throw failure;
+    }
+    return Rebound25ClosedTradeComparison(
+      left: leftRisk,
+      right: rightRisk,
+      deltaNetPnl: delta,
+      deltaMaxClosedTradeDrawdown: drawdown,
+      changedParameters: parameters,
+      leftParameters: left.parameters,
+      rightParameters: right.parameters,
+      sameCostAssumptions: sameCosts,
+      samePositionUnits: sameUnits,
+      reportGeneratedAt: generated,
     );
   }
 

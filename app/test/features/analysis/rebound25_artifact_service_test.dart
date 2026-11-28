@@ -63,6 +63,9 @@ Rebound25Artifact _riskArtifact() {
   return Rebound25Artifact(
     artifactHash: data['artifactHash'] as String,
     createdAt: DateTime.parse(data['createdAt'] as String),
+    parameters: Map<String, dynamic>.unmodifiable(
+      (data['result'] as Map)['parameters'] as Map<String, dynamic>,
+    ),
     result: Rebound25ResearchResult.fromJson(
       data['result'] as Map<String, dynamic>,
       request: data['request'] as Map<String, dynamic>,
@@ -99,7 +102,209 @@ Map<String, dynamic> _riskData() {
   };
 }
 
+Rebound25Artifact _comparisonRight() {
+  final left = _riskArtifact();
+  return Rebound25Artifact(
+    artifactHash: 'f' * 64,
+    createdAt: left.createdAt,
+    result: left.result,
+    parameters: left.parameters,
+  );
+}
+
+Map<String, dynamic> _comparisonData() {
+  final left = _riskData(), right = _riskData();
+  right['artifactHash'] = 'f' * 64;
+  return {
+    ..._data(),
+    'schema': 'athena.synthetic-closed-trade-comparison.v1',
+    'basis': 'same_server_fixture_closed_net_pnl_not_alpha',
+    'left': left,
+    'right': right,
+    'deltaNetPnl': 0.0,
+    'deltaMaxClosedTradeDrawdown': 0.0,
+    'changedParameters': <String>[],
+    'sameCostAssumptions': true,
+    'samePositionUnits': true,
+    'capitalAndExposureComparable': false,
+    'strategyWinner': null,
+    'reportGeneratedAt': DateTime.now().toUtc().toIso8601String(),
+  };
+}
+
+Rebound25Artifact _changedComparisonRight() {
+  final data = _data();
+  (data['request'] as Map)['parameters']['minRelativeVolume'] = 0.001;
+  (data['result'] as Map)['parameters']['min_relative_volume'] = 0.001;
+  (data['result'] as Map)['parameterFingerprint'] = 'a' * 64;
+  (data['result'] as Map)['resultFingerprint'] = 'b' * 64;
+  return Rebound25Artifact(
+    artifactHash: 'f' * 64,
+    createdAt: DateTime.parse(data['createdAt'] as String),
+    parameters: Map<String, dynamic>.unmodifiable(
+      (data['result'] as Map)['parameters'] as Map<String, dynamic>,
+    ),
+    result: Rebound25ResearchResult.fromJson(
+      data['result'] as Map<String, dynamic>,
+      request: data['request'] as Map<String, dynamic>,
+    ),
+  );
+}
+
 void main() {
+  test('comparison verifies changed protocol keys against both reviewed configurations', () async {
+    final session = AuthSession.forTesting(_Store());
+    _owner(session, 1);
+    final right = _changedComparisonRight();
+    final service = Rebound25ArtifactService(
+      session: session,
+      client: MockClient((request) async {
+        final data = _comparisonData();
+        (data['right'] as Map)['resultFingerprint'] =
+            right.result.resultFingerprint;
+        data['changedParameters'] = ['min_relative_volume'];
+        return _response(data);
+      }),
+    );
+    final result = await service.compareClosedTradeRisk(_riskArtifact(), right);
+    expect(result.changedParameters, ['min_relative_volume']);
+    expect(result.leftParameters['min_relative_volume'], 0);
+    expect(result.rightParameters['min_relative_volume'], 0.001);
+    expect(
+      () => result.rightParameters['min_relative_volume'] = 10,
+      throwsUnsupportedError,
+    );
+  });
+
+  test('comparison binds both private artificial artifacts without selecting a winner', () async {
+    final session = AuthSession.forTesting(_Store());
+    _owner(session, 1);
+    final service = Rebound25ArtifactService(
+      session: session,
+      client: MockClient((request) async {
+        expect(
+          request.url.path.endsWith(
+            '/${_riskArtifact().artifactHash}/compare/${'f' * 64}',
+          ),
+          isTrue,
+        );
+        expect(request.followRedirects, isFalse);
+        return _response(_comparisonData());
+      }),
+    );
+    final comparison = await service.compareClosedTradeRisk(
+      _riskArtifact(),
+      _comparisonRight(),
+    );
+    expect(comparison.deltaNetPnl, 0);
+    expect(comparison.changedParameters, isEmpty);
+    expect(comparison.sameCostAssumptions, isTrue);
+  });
+  for (final defect in [
+    'schema',
+    'winner',
+    'capital',
+    'delta',
+    'drawdown',
+    'nestedOwner',
+    'nestedIdentity',
+    'seriesCutoff',
+    'costs',
+    'units',
+    'parameters',
+    'parameterOrder',
+    'time',
+    'extreme',
+  ]) {
+    test(
+      'comparison rejects $defect without accepting contradictory metrics',
+      () async {
+        final session = AuthSession.forTesting(_Store());
+        _owner(session, 1);
+        final service = Rebound25ArtifactService(
+          session: session,
+          client: MockClient((request) async {
+            final data = _comparisonData();
+            if (defect == 'schema') {
+              data['schema'] = 'future';
+            }
+            if (defect == 'winner') {
+              data['strategyWinner'] = 'right';
+            }
+            if (defect == 'capital') {
+              data['capitalAndExposureComparable'] = true;
+            }
+            if (defect == 'delta') {
+              data['deltaNetPnl'] = 1;
+            }
+            if (defect == 'drawdown') {
+              data['deltaMaxClosedTradeDrawdown'] = 1;
+            }
+            if (defect == 'nestedOwner') {
+              (data['right'] as Map)['ownerBindingVerified'] = false;
+            }
+            if (defect == 'nestedIdentity') {
+              (data['right'] as Map)['artifactHash'] =
+                  _riskArtifact().artifactHash;
+            }
+            if (defect == 'seriesCutoff') {
+              (data['right'] as Map)['seriesAsOf'] = '2026-02-08T18:00:00Z';
+            }
+            if (defect == 'costs') {
+              data['sameCostAssumptions'] = false;
+            }
+            if (defect == 'units') {
+              data['samePositionUnits'] = false;
+            }
+            if (defect == 'parameters') {
+              data['changedParameters'] = ['unexpectedParameter'];
+            }
+            if (defect == 'parameterOrder') {
+              data['changedParameters'] = ['take_profit_pct', 'commission_bps'];
+            }
+            if (defect == 'time') {
+              data['reportGeneratedAt'] = '2026-01-01T00:00:00Z';
+            }
+            if (defect == 'extreme') {
+              data['deltaNetPnl'] = 1.7976931348623157e308;
+            }
+            return _response(data);
+          }),
+        );
+        await expectLater(
+          service.compareClosedTradeRisk(_riskArtifact(), _comparisonRight()),
+          throwsFormatException,
+        );
+      },
+    );
+  }
+  test(
+    'comparison rejects authority switch and identical selected artifact',
+    () async {
+      final session = AuthSession.forTesting(_Store());
+      _owner(session, 1);
+      var calls = 0;
+      final service = Rebound25ArtifactService(
+        session: session,
+        client: MockClient((request) async {
+          calls++;
+          _owner(session, 2);
+          return _response(_comparisonData());
+        }),
+      );
+      await expectLater(
+        service.compareClosedTradeRisk(_riskArtifact(), _riskArtifact()),
+        throwsFormatException,
+      );
+      expect(calls, 0);
+      await expectLater(
+        service.compareClosedTradeRisk(_riskArtifact(), _comparisonRight()),
+        throwsStateError,
+      );
+      expect(calls, 1);
+    },
+  );
+
   test('closed trade risk is authenticated and bound to the stored artificial calculation', () async {
     final session = AuthSession.forTesting(_Store());
     _owner(session, 1);

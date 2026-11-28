@@ -604,3 +604,33 @@ sinranking/promoción ni falsoalpha; OOS/walkforward reproducible; contabilidad
 Portfolio simulado separada; evidencia derechos/PIT365TwelveData ystaging.
 Capital.com sincuenta niaccionesreales/contratoEspaña verificados. Ejecuciónreal
 deshabilitada; alcance motorautónomo/IBKR conservado, no declaradofinalizado.
+
+
+### Comparación privada de configuraciones guardadas — 28/11/2026
+
+Desde7394ad67 seañade comparación explícita de dosartefactos propios leídos en
+unúnico snapshotSQLite. Rechaza mismoartefacto,otropropietario yseries/fechas/
+inputFingerprintincompatibles; sin nuevasfilas ni alteración dehashes. Expone
+cambiosdeparámetros/deltas monetarios ysi costes/unidades sondiferentes, nunca
+ganador nialpha nicapital/exposicióncomparable. Noes selecciónautomática.
+
+Flutter recupera protocolo inmutable validado yverifica loscambios exactos y
+supuestos contraambasconfiguraciones. Muestra valoresizquierda→derecha yavisos.
+Selección sólo delíndiceprivado,paginaciónexistente,GETverificado antescomparar,
+retry yguardas trasreload/cambio deowner. Parsea flagsnested yseparafuente vs
+reporteactual. Rechaza cortes dedatos distintos yrelacionesnuméricas inválidas
+con comparaciónnormalizada sinoverflow de tolerancia. ChromeHTTP selecciona
+variantecon comisión2 frentea1 yverifica aviso yownerajeno404.
+
+Backend109regresionesfocales superadas,11nuevascomparación y2delharness.
+SmokeHTTPrealcloud superado:deltaPnL -0.01930309699999988USD ydeltaDrawdown
++0.01930309699999988USD entreDOSfixtures,ajeno404,mismo400,índice2sin nuevasfilas.
+Es comprobaciónaritmética sintética,nounresultadobursátil.Las nuevaspruebasFlutter
+siguenpendientes deCI exacta. Windows incluyecomparación, sinbroker/órdenes/datos
+reales. CORE012/PRODUCT024/PRODUCT020 noseelevan aaceptaciónoperativa.
+
+Cola24h recuperable: CIexacta de amboslotes; OOS/walkforward con parámetros
+predeclarados; límites deterministas ycontabilidadsimulada separada; derechos/
+PIT/cobertura365TwelveData ystaging. Pendientevinculaciónreal delejecutor horario;
+elprompt noacredita conexión. Sinprevisióncentral/conservadora certificable,
+riesgo31/12alto yporcentajeglobal nocertificable. Manteneralcancecompleto.

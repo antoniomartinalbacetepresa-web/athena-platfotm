@@ -19,6 +19,9 @@ Rebound25Artifact _artifact() {
   return Rebound25Artifact(
     artifactHash: data['artifactHash'] as String,
     createdAt: DateTime.parse(data['createdAt'] as String),
+    parameters: Map<String, dynamic>.unmodifiable(
+      (data['result'] as Map)['parameters'] as Map<String, dynamic>,
+    ),
     result: Rebound25ResearchResult.fromJson(
       data['result'] as Map<String, dynamic>,
       request: data['request'] as Map<String, dynamic>,
@@ -26,8 +29,55 @@ Rebound25Artifact _artifact() {
   );
 }
 
+Rebound25Artifact _otherArtifact() {
+  final original = _artifact();
+  return Rebound25Artifact(
+    artifactHash: 'f' * 64,
+    createdAt: original.createdAt,
+    result: original.result,
+    parameters: original.parameters,
+  );
+}
+
 class _Artifacts extends Rebound25ArtifactService {
   int lists = 0, gets = 0, saves = 0;
+  bool includeComparison = false, failCompare = false;
+  int compareCalls = 0;
+  Future<Rebound25ClosedTradeComparison>? pendingComparison;
+  @override
+  Future<Rebound25ClosedTradeComparison> compareClosedTradeRisk(
+    Rebound25Artifact left,
+    Rebound25Artifact right,
+  ) async {
+    compareCalls++;
+    expect(left.artifactHash, _artifact().artifactHash);
+    expect(right.artifactHash, _otherArtifact().artifactHash);
+    if (failCompare) {
+      failCompare = false;
+      throw StateError('Synthetic interruption');
+    }
+    if (pendingComparison != null) {
+      return pendingComparison!;
+    }
+    final risk = await _Artifacts().loadClosedTradeRisk(left);
+    return Rebound25ClosedTradeComparison(
+      left: risk,
+      right: risk,
+      deltaNetPnl: 0,
+      deltaMaxClosedTradeDrawdown: 0,
+      changedParameters: ['commission_bps', 'order_units'],
+      leftParameters: left.parameters,
+      rightParameters: {
+        ...right.parameters,
+        'commission_bps': 2,
+        'order_units': 2,
+      },
+      sameCostAssumptions: false,
+      samePositionUnits: false,
+      reportGeneratedAt: DateTime.now().toUtc(),
+    );
+  }
+
   bool failList = false;
   Future<Rebound25Artifact>? pendingGet;
   Future<Rebound25Artifact>? pendingSave;
@@ -99,12 +149,15 @@ class _Artifacts extends Rebound25ArtifactService {
       failList = false;
       throw StateError('Synthetic interruption');
     }
-    return [_artifact()];
+    return [_artifact(), if (includeComparison) _otherArtifact()];
   }
 
   @override
   Future<Rebound25Artifact> get(String hash) {
     gets++;
+    if (includeComparison && hash == _otherArtifact().artifactHash) {
+      return Future.value(_otherArtifact());
+    }
     expect(hash, _artifact().artifactHash);
     return pendingGet ?? Future.value(_artifact());
   }
@@ -151,6 +204,117 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 }
 
 void main() {
+  testWidgets(
+    'comparison selects another owned entry, verifies its detail and supports retry',
+    (tester) async {
+      _owner(1);
+      final service = _Artifacts()
+        ..includeComparison = true
+        ..failCompare = true;
+      await tester.pumpWidget(
+        _surface(Rebound25ArtifactHistoryPanel(service: service)),
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-load'));
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        ValueKey('rebound25-artifact-open-${_artifact().artifactHash}'),
+      );
+      await tester.pumpAndSettle();
+      expect(service.compareCalls, 0);
+      final select = tester.widget<DropdownButtonFormField<String>>(
+        find.byKey(const Key('rebound25-artifact-compare-select')),
+      );
+      final menu = tester.widget<DropdownButton<String>>(
+        find.descendant(
+          of: find.byKey(const Key('rebound25-artifact-compare-select')),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      expect(menu.items!.length, 1);
+      expect(menu.items!.single.value, _otherArtifact().artifactHash);
+      select.onChanged!(_otherArtifact().artifactHash);
+      await tester.pump();
+      await _tap(tester, const Key('rebound25-artifact-compare-load'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('rebound25-artifact-compare-error')),
+        findsOneWidget,
+      );
+      await _tap(tester, const Key('rebound25-artifact-compare-load'));
+      await tester.pumpAndSettle();
+      expect(service.compareCalls, 2);
+      expect(service.gets, 3);
+      expect(
+        find.byKey(const Key('rebound25-artifact-compare-result')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Capital y exposición no comparables'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('supuestos de costes son diferentes'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('unidades por posición son diferentes'),
+        findsOneWidget,
+      );
+    },
+  );
+  for (final ownerChange in [true, false]) {
+    testWidgets(
+      'comparison result discarded after ${ownerChange ? 'owner change' : 'same detail reload'}',
+      (tester) async {
+        _owner(1);
+        final pending = Completer<Rebound25ClosedTradeComparison>();
+        final service = _Artifacts()
+          ..includeComparison = true
+          ..pendingComparison = pending.future;
+        await tester.pumpWidget(
+          _surface(Rebound25ArtifactHistoryPanel(service: service)),
+        );
+        await _tap(tester, const Key('rebound25-artifact-history-load'));
+        await tester.pumpAndSettle();
+        final open = ValueKey(
+          'rebound25-artifact-open-${_artifact().artifactHash}',
+        );
+        await _tap(tester, open);
+        await tester.pumpAndSettle();
+        tester
+            .widget<DropdownButtonFormField<String>>(
+              find.byKey(const Key('rebound25-artifact-compare-select')),
+            )
+            .onChanged!(_otherArtifact().artifactHash);
+        await tester.pump();
+        await _tap(tester, const Key('rebound25-artifact-compare-load'));
+        await tester.pump();
+        if (ownerChange) {
+          _owner(2);
+          await tester.pump();
+        } else {
+          await _tap(tester, open);
+          await tester.pump();
+        }
+        final complete = await _Artifacts().compareClosedTradeRisk(
+          _artifact(),
+          _otherArtifact(),
+        );
+        pending.complete(complete);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('rebound25-artifact-compare-result')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('rebound25-artifact-compare-loading')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets(
     'risk is explicit, retryable and labelled as closed artificial trades',
     (tester) async {

@@ -71,6 +71,73 @@ class _Rebound25ArtifactHistoryPanelState
     }
   }
 
+  String? _compareHash;
+  Rebound25ClosedTradeComparison? _comparison;
+  bool _compareLoading = false, _compareFailed = false;
+  int _compareOperation = 0;
+  void _clearComparison() {
+    _compareOperation++;
+    _compareHash = null;
+    _comparison = null;
+    _compareLoading = _compareFailed = false;
+  }
+
+  Future<void> _compare() async {
+    final left = _detail, hash = _compareHash;
+    if (_compareLoading ||
+        left == null ||
+        hash == null ||
+        !(_entries?.any(
+              (entry) =>
+                  entry.artifactHash == hash &&
+                  entry.artifactHash != left.artifactHash,
+            ) ??
+            false) ||
+        !AuthSession.instance.isAuthenticated) {
+      return;
+    }
+    final generation = _generation, operation = ++_compareOperation;
+    setState(() {
+      _compareLoading = true;
+      _compareFailed = false;
+      _comparison = null;
+    });
+    try {
+      final right = await _service.get(hash);
+      if (!mounted ||
+          generation != _generation ||
+          operation != _compareOperation ||
+          _detail?.artifactHash != left.artifactHash) {
+        return;
+      }
+      if (right.artifactHash != hash) {
+        throw const FormatException('Segunda simulación incompatible.');
+      }
+      final comparison = await _service.compareClosedTradeRisk(left, right);
+      if (!mounted ||
+          generation != _generation ||
+          operation != _compareOperation ||
+          _detail?.artifactHash != left.artifactHash) {
+        return;
+      }
+      setState(() {
+        _comparison = comparison;
+        _compareLoading = false;
+      });
+    } catch (_) {
+      if (!mounted ||
+          generation != _generation ||
+          operation != _compareOperation ||
+          _detail?.artifactHash != left.artifactHash) {
+        return;
+      }
+      setState(() {
+        _compareFailed = true;
+        _compareLoading = false;
+      });
+    }
+  }
+
   bool _loading = false;
   bool _failed = false;
   int _generation = 0;
@@ -86,6 +153,7 @@ class _Rebound25ArtifactHistoryPanelState
   void _clear() {
     ++_generation;
     _clearRisk();
+    _clearComparison();
     _entries = null;
     _nextCursor = null;
     _detail = null;
@@ -127,6 +195,7 @@ class _Rebound25ArtifactHistoryPanelState
       _failed = false;
       _detail = null;
       _clearRisk();
+      _clearComparison();
       if (hash == null && !more) {
         _entries = null;
         _nextCursor = null;
@@ -259,6 +328,10 @@ class _Rebound25ArtifactHistoryPanelState
             'Benchmark de liquidación hipotética: ${_detail!.result.benchmarkHypotheticalPnl.toStringAsFixed(2)} '
             '${_detail!.result.currency}. Capital y exposición no normalizados.',
           ),
+          if (_detail!.parameters.isNotEmpty)
+            Text(
+              'Protocolo guardado: ${_detail!.parameters.entries.map((entry) => '${entry.key}=${entry.value}').join(', ')}',
+            ),
           SelectableText(
             'Huella del resultado: ${_detail!.result.resultFingerprint}',
           ),
@@ -284,6 +357,74 @@ class _Rebound25ArtifactHistoryPanelState
               'informe recalculado ${_risk!.reportGeneratedAt.toIso8601String()}.',
               key: const Key('rebound25-artifact-risk-result'),
             ),
+          if (_entries != null &&
+              _entries!.any(
+                (entry) => entry.artifactHash != _detail!.artifactHash,
+              )) ...[
+            DropdownButtonFormField<String>(
+              key: const Key('rebound25-artifact-compare-select'),
+              initialValue: _compareHash,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Otra simulación privada del historial',
+              ),
+              items: [
+                for (final entry in _entries!)
+                  if (entry.artifactHash != _detail!.artifactHash)
+                    DropdownMenuItem(
+                      value: entry.artifactHash,
+                      key: ValueKey(
+                        'rebound25-artifact-compare-choice-${entry.artifactHash}',
+                      ),
+                      child: Text(entry.artifactHash.substring(0, 12)),
+                    ),
+              ],
+              onChanged: _compareLoading
+                  ? null
+                  : (value) => setState(() {
+                      _compareOperation++;
+                      _compareHash = value;
+                      _comparison = null;
+                      _compareFailed = false;
+                    }),
+            ),
+            TextButton(
+              key: const Key('rebound25-artifact-compare-load'),
+              onPressed: _compareLoading || _compareHash == null
+                  ? null
+                  : _compare,
+              child: const Text('COMPARAR CIERRES SIMULADOS'),
+            ),
+          ],
+          if (_compareLoading)
+            const LinearProgressIndicator(
+              key: Key('rebound25-artifact-compare-loading'),
+            ),
+          if (_compareFailed)
+            const Text(
+              'No se pudo verificar la comparación privada. Reintenta la consulta.',
+              key: Key('rebound25-artifact-compare-error'),
+            ),
+          if (_comparison != null) ...[
+            Text(
+              'Cambio de PnL neto entre cierres simulados (segunda menos primera): '
+              '${_comparison!.deltaNetPnl.toStringAsFixed(2)} ${_detail!.result.currency}. '
+              'Cambio de drawdown entre cierres: ${_comparison!.deltaMaxClosedTradeDrawdown.toStringAsFixed(2)} ${_detail!.result.currency}. '
+              'Capital y exposición no comparables. No hay estrategia ganadora ni evidencia de alpha o rentabilidad futura.',
+              key: const Key('rebound25-artifact-compare-result'),
+            ),
+            Text(
+              'Parámetros distintos: ${_comparison!.changedParameters.isEmpty ? 'ninguno' : _comparison!.changedParameters.map((key) => '$key: ${_comparison!.leftParameters[key]} → ${_comparison!.rightParameters[key]}').join(', ')}.',
+            ),
+            if (!_comparison!.sameCostAssumptions)
+              const Text(
+                'ADVERTENCIA: los supuestos de costes son diferentes.',
+              ),
+            if (!_comparison!.samePositionUnits)
+              const Text(
+                'ADVERTENCIA: las unidades por posición son diferentes.',
+              ),
+          ],
           Rebound25ArtifactReviewForm(
             key: ValueKey(_detail!.artifactHash),
             artifact: _detail!,

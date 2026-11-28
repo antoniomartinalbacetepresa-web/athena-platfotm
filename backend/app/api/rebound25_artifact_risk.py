@@ -22,3 +22,30 @@ def get_closed_trade_risk(artifact_hash: str,
         raise HTTPException(status_code=404, detail="Artefacto sintético no encontrado.") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Diagnóstico de simulación no disponible.") from exc
+
+
+@router.get("/{artifact_hash}/compare/{comparison_hash}")
+def compare_artifacts(artifact_hash: str, comparison_hash: str,
+                      account: Annotated[dict, Depends(current_account)]) -> dict:
+    from app.api import rebound25_artifacts
+    from app.services.rebound25_artifact_comparison_service import (
+        IncompatibleArtifactComparison, compare_closed_trade_artifacts,
+    )
+    owner = account.get("id")
+    if type(owner) is not int or owner <= 0:
+        raise HTTPException(status_code=401, detail="Credenciales no válidas.")
+    try:
+        service = rebound25_artifacts.artifact_service
+        service.initialize()
+        # Both immutable inputs are verified from the same SQLite read snapshot.
+        with service.repository._database.connect() as connection:
+            connection.execute("BEGIN")
+            left = service.get(owner_id=owner, artifact_hash=artifact_hash, connection=connection)
+            right = service.get(owner_id=owner, artifact_hash=comparison_hash, connection=connection)
+            return {"data": compare_closed_trade_artifacts(left, right)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Artefacto sintético no encontrado.") from exc
+    except IncompatibleArtifactComparison as exc:
+        raise HTTPException(status_code=400, detail="Simulaciones incompatibles para esta comparación.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Comparación de simulaciones no disponible.") from exc

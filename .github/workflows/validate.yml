@@ -83,6 +83,7 @@ jobs:
           tests/test_rebound25_artifact_lifecycle.py
           tests/test_rebound25_artifact_pagination.py
           tests/test_rebound25_closed_trade_risk.py
+          tests/test_rebound25_artifact_comparison.py
           tests/test_database_backup_writable_flush.py
           tests/test_copy_verified_backup_secondary.py
 

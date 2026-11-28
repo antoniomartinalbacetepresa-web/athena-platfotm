@@ -366,10 +366,14 @@ void main() {
       expect(rawArtifact.statusCode, 200);
       final rawData = (jsonDecode(rawArtifact.body) as Map)['data'] as Map;
       final rawRequest = rawData['request'] as Map;
+      late String comparisonHash;
       for (var variant = 3; variant <= 22; variant++) {
         final parameters = Map<String, dynamic>.from(
           rawRequest['parameters'] as Map,
         )..['takeProfitPct'] = variant.toDouble();
+        if (variant == 22) {
+          parameters['commissionBps'] = 2.0;
+        }
         final savedVariant = (await tester.runAsync(
           () => client.post(
             Uri.parse('$_base/api/v1/research/strategies/rebound25/artifacts'),
@@ -384,6 +388,12 @@ void main() {
           ),
         ))!;
         expect(savedVariant.statusCode, 200);
+        if (variant == 22) {
+          comparisonHash =
+              ((jsonDecode(savedVariant.body) as Map)['data']
+                      as Map)['artifactHash']
+                  as String;
+        }
       }
       await tester.ensureVisible(load);
       await tester.tap(load);
@@ -405,6 +415,41 @@ void main() {
         ),
         findsOneWidget,
       );
+      final selectComparison = find.byKey(
+        const Key('rebound25-artifact-compare-select'),
+      );
+      await tester.ensureVisible(selectComparison);
+      await tester.tap(selectComparison);
+      await tester.pumpAndSettle();
+      final choice = find
+          .byKey(Key('rebound25-artifact-compare-choice-$comparisonHash'))
+          .last;
+      await _until(tester, choice);
+      await tester.ensureVisible(choice);
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      final compare = find.byKey(const Key('rebound25-artifact-compare-load'));
+      await tester.ensureVisible(compare);
+      await tester.tap(compare);
+      await tester.pump();
+      await _until(
+        tester,
+        find.byKey(const Key('rebound25-artifact-compare-result')),
+      );
+      expect(
+        find.text('ADVERTENCIA: los supuestos de costes son diferentes.'),
+        findsOneWidget,
+      );
+      final foreignComparison = (await tester.runAsync(
+        () => client.get(
+          Uri.parse(
+            '$_base/api/v1/research/strategies/rebound25/artifacts/${artifact.artifactHash}/compare/$comparisonHash',
+          ),
+          headers: {'Authorization': 'Bearer ${second.$2}'},
+        ),
+      ))!;
+      expect(foreignComparison.statusCode, 404);
+
       await tester.pumpWidget(const SizedBox.shrink());
       reviews.dispose();
       artifacts.dispose();
