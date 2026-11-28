@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
+from threading import Lock
+from time import monotonic
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 import re
@@ -21,9 +25,19 @@ class TwelveDataHistoryError(ValueError):
     """A provider result could not be safely normalized."""
 
 
+class TwelveDataRateLimitError(TwelveDataHistoryError):
+    """A reactive per-instance cooldown; not a provider quota allocation."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("Twelve Data rate limit reached")
+        self.retry_after_seconds = retry_after_seconds
+
+
 class TwelveDataHistoryService:
     URL = "https://api.twelvedata.com/time_series"
     MAX_BARS = 5000
+    # Defensive local arithmetic bound (~68 years), not a provider quota or retry.
+    MAX_INTERNAL_COOLDOWN_SECONDS = 2**31 - 1
 
     def __init__(
         self,
@@ -31,10 +45,49 @@ class TwelveDataHistoryService:
         *,
         api_key: str,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        monotonic_clock: Callable[[], float] = monotonic,
+        default_retry_after_seconds: int = 60,
     ) -> None:
         self._client = client
         self._api_key = api_key.strip()
         self._clock = clock
+        if type(default_retry_after_seconds) is not int or not 1 <= default_retry_after_seconds <= 3600:
+            raise ValueError("invalid Twelve Data cooldown policy")
+        self._default_retry_after_seconds = default_retry_after_seconds
+        self._monotonic_clock = monotonic_clock
+        self._cooldown_deadline: float | None = None
+        self._request_lock = Lock()
+
+    def _monotonic_now(self) -> float:
+        value = self._monotonic_clock()
+        if type(value) not in (int, float) or not isfinite(value):
+            raise TwelveDataHistoryError("invalid history monotonic clock")
+        return value
+
+    def _retry_after(self, header: str | None) -> int:
+        if header is None:
+            return self._default_retry_after_seconds
+        text = header.strip()
+        if re.fullmatch(r"[0-9]+", text):
+            digits = text.lstrip("0") or "0"
+            maximum = self.MAX_INTERNAL_COOLDOWN_SECONDS
+            return maximum if len(digits) > 10 else max(1, min(maximum, int(digits)))
+        try:
+            retry_at = parsedate_to_datetime(text)
+            if retry_at.utcoffset() is None:
+                return self._default_retry_after_seconds
+        except (TypeError, ValueError, OverflowError):
+            return self._default_retry_after_seconds
+        now = self._clock()
+        if not isinstance(now, datetime) or now.utcoffset() is None:
+            raise TwelveDataHistoryError("history clock must be timezone-aware")
+        return max(1, min(self.MAX_INTERNAL_COOLDOWN_SECONDS,
+                          ceil((retry_at - now).total_seconds())))
+
+    def _rate_limited(self, response: httpx.Response) -> None:
+        delay = self._retry_after(response.headers.get("Retry-After"))
+        self._cooldown_deadline = self._monotonic_now() + delay
+        raise TwelveDataRateLimitError(min(3600, delay))
 
     def get_history(
         self,
@@ -65,33 +118,40 @@ class TwelveDataHistoryService:
         if not self._api_key or not self._api_key.isascii() or not self._api_key.isprintable():
             raise TwelveDataHistoryError("Twelve Data key is missing or invalid")
 
-        try:
-            response = self._client.get(
-                self.URL,
-                params={
-                    "symbol": symbol, "mic_code": mic, "interval": "1day",
-                    "start_date": start.isoformat(), "end_date": end.isoformat(),
-                    "outputsize": limit, "adjust": "none",
-                },
-                headers={"Authorization": f"apikey {self._api_key}"},
-                follow_redirects=False,
-                timeout=15.0,
-            )
-        except (httpx.RequestError, httpx.InvalidURL):
-            raise TwelveDataHistoryError("Twelve Data history request failed") from None
-        if response.status_code == 429:
-            raise TwelveDataHistoryError("Twelve Data rate limit reached")
-        if response.status_code != 200:
-            raise TwelveDataHistoryError("Twelve Data history request rejected")
+        # Serialize the reactive check/request transition, so another thread cannot
+        # pass the check while a 429 response is establishing this instance's block.
+        with self._request_lock:
+            now = self._monotonic_now()
+            remaining = self._cooldown_deadline - now if self._cooldown_deadline is not None else 0
+            if remaining > 0:
+                raise TwelveDataRateLimitError(max(1, min(3600, ceil(remaining))))
+            try:
+                response = self._client.get(
+                    self.URL,
+                    params={
+                        "symbol": symbol, "mic_code": mic, "interval": "1day",
+                        "start_date": start.isoformat(), "end_date": end.isoformat(),
+                        "outputsize": limit, "adjust": "none",
+                    },
+                    headers={"Authorization": f"apikey {self._api_key}"},
+                    follow_redirects=False,
+                    timeout=15.0,
+                )
+            except (httpx.RequestError, httpx.InvalidURL):
+                raise TwelveDataHistoryError("Twelve Data history request failed") from None
+            if response.status_code == 429:
+                self._rate_limited(response)
+            if response.status_code != 200:
+                raise TwelveDataHistoryError("Twelve Data history request rejected")
 
-        try:
-            payload = response.json()
-        except ValueError:
-            raise TwelveDataHistoryError("invalid Twelve Data JSON") from None
-        if not isinstance(payload, dict):
-            raise TwelveDataHistoryError("invalid Twelve Data history response")
-        if payload.get("code") in (429, "429"):
-            raise TwelveDataHistoryError("Twelve Data rate limit reached")
+            try:
+                payload = response.json()
+            except ValueError:
+                raise TwelveDataHistoryError("invalid Twelve Data JSON") from None
+            if not isinstance(payload, dict):
+                raise TwelveDataHistoryError("invalid Twelve Data history response")
+            if payload.get("code") in (429, "429"):
+                self._rate_limited(response)
         if payload.get("status") != "ok":
             raise TwelveDataHistoryError("Twelve Data history request rejected")
         meta = payload.get("meta")

@@ -61,3 +61,29 @@ OHLCV retention/cache duration and deletion, analytics/non-display/AI use, plus
 capture availability and corporate-action policy. No purchase, provider API
 request, real-data import or change to the existing refusal was performed.
 The adapter and synthetic flow remain testable independently of this gate.
+
+
+## Reactive per-instance request protection — 28 November 2026
+
+The existing adapter now raises TwelveDataRateLimitError (still a
+TwelveDataHistoryError) after HTTP429 or a JSON429 response. Retry-After seconds
+and aware HTTP dates establish a monotonic cooldown; no automatic retries or
+sleeps occur. A lock serializes the check/request transition. Invalid identity,
+key and range still fail before HTTP. Success preserves PIT-ineligible rows.
+
+The default local wait is 60 seconds (configurable 1..3600). The exception exposes
+a remaining-wait hint capped at 3600, while a valid 7200-second provider delay
+continues blocking HTTP after the first hour. Giant numeric headers are parsed
+without unbounded integer conversion; the internal arithmetic bound is 2^31-1
+seconds. This is a defensive local policy, not the provider's quota contract.
+State is per adapter instance and not persisted or shared across processes or
+new instances. It does not prove daily/minute credit allocation or readiness.
+
+Official sources opened 28 November:
+[Credits](https://support.twelvedata.com/en/articles/5615854-credits) and
+[API introduction](https://twelvedata.com/docs/introduction/libraries).
+They describe plan-dependent credit limits,429 and header authentication; they
+do not establish this account's entitlements, storage rights or reset state.
+No authenticated provider query, credential, real price cache or import was used.
+Synthetic MockTransport regressions cover expiry, concurrent calls, clock
+rollback, long delays and sanitization. Real storage/PIT/365-day gates remain.

@@ -205,6 +205,70 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 
 void main() {
   testWidgets(
+    'immediate same-artifact reload clears dropdown state without an intermediate frame',
+    (tester) async {
+      _owner(1);
+      final service = _Artifacts()..includeComparison = true;
+      await tester.pumpWidget(
+        _surface(Rebound25ArtifactHistoryPanel(service: service)),
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-load'));
+      await tester.pumpAndSettle();
+      final open = ValueKey(
+        'rebound25-artifact-open-${_artifact().artifactHash}',
+      );
+      await _tap(tester, open);
+      await tester.pumpAndSettle();
+      final selector = find.byKey(
+        const Key('rebound25-artifact-compare-select'),
+      );
+      Finder dropdown() => find.descendant(
+        of: selector,
+        matching: find.byType(DropdownButton<String>),
+      );
+      // Go through the actual dropdown's callback, which changes FormFieldState
+      // before notifying the parent. Calling the outer onChanged misses that state.
+      tester.widget<DropdownButton<String>>(dropdown()).onChanged!(
+        _otherArtifact().artifactHash,
+      );
+      await tester.pump();
+      expect(
+        tester.state<FormFieldState<String>>(selector).value,
+        _otherArtifact().artifactHash,
+      );
+      expect(
+        tester.widget<DropdownButton<String>>(dropdown()).value,
+        _otherArtifact().artifactHash,
+      );
+      await _tap(tester, const Key('rebound25-artifact-compare-load'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('rebound25-artifact-compare-result')),
+        findsOneWidget,
+      );
+      // The fake returns Future.value; idle drains microtasks without drawing the
+      // transient state in which detail is null. The FormField stays mounted.
+      tester.widget<TextButton>(find.byKey(open)).onPressed!();
+      await tester.idle();
+      await tester.pump();
+      expect(tester.state<FormFieldState<String>>(selector).value, isNull);
+      expect(tester.widget<DropdownButton<String>>(dropdown()).value, isNull);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const Key('rebound25-artifact-compare-load')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.byKey(const Key('rebound25-artifact-compare-result')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
     'comparison selects another owned entry, verifies its detail and supports retry',
     (tester) async {
       _owner(1);

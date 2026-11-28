@@ -634,3 +634,30 @@ predeclarados; límites deterministas ycontabilidadsimulada separada; derechos/
 PIT/cobertura365TwelveData ystaging. Pendientevinculaciónreal delejecutor horario;
 elprompt noacredita conexión. Sinprevisióncentral/conservadora certificable,
 riesgo31/12alto yporcentajeglobal nocertificable. Manteneralcancecompleto.
+
+
+### Twelve Data 429 y regresiones de recuperación — 28/11/2026
+
+Desde 5d827806, el adaptador existente añade excepción tipada compatible y
+cooldown monotónico por instancia, HTTP 429/JSON 429, Retry-After en segundos o
+fecha y estado protegido entre hilos. Durante la espera no emite HTTP, no
+reintenta ni duerme y no conserva precios en caché. El hint se acota a 3600;
+un bloqueo de 7200 segundos no permite HTTP prematuro. Los valores gigantes se
+acotan sin conversión int costosa. Validador OHLCV y PIT false sin modificaciones.
+203 regresiones focalizadas locales superadas, incluidas 27 nuevas y la cobertura
+histórica/PIT. Documentación oficial consultada en la política Twelve Data; no
+acredita cuenta ni licencias. Windows añade el cooldown a la selección obligatoria;
+todas estas respuestas HTTP son sintéticas.
+
+Se amplía la aceptación Flutter con una regresión de recarga inmediata del mismo
+artefacto sin frame intermedio: selección y resultado anteriores deben borrarse y
+el botón quedar inhabilitado. El SDK ya tiene didUpdateWidget que sincroniza
+initialValue; no se cambió producción ni se afirma un bug resuelto. La ejecución
+del test queda pendiente de CI, sin ejecución local Flutter.
+
+Recuperar HEAD remoto antes del siguiente lote. Consultar CI exacta en Actions;
+no heredar verde de 7394ad67 sin consultar 5d827806 y esta entrega. Cola de 24h y
+bloqueos anteriores intactos. El inventario parcial sigue siendo la referencia de
+aceptación: porcentaje no certificable y fechas central/conservadora sin base
+suficiente. Sin servicios contratados, brókeres, cuentas reales ni cambios en la
+automatización horaria.
