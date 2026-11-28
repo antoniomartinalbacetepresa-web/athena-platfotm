@@ -42,8 +42,8 @@ class RecommendationShadowWalkForwardPlanService:
             step_rows,
             maximum_folds,
         )
-        if min(values) <= 0:
-            raise ValueError("Los mínimos, step_rows y maximum_folds deben ser positivos.")
+        if any(type(value) is not int or value <= 0 for value in values):
+            raise ValueError("Los mínimos, step_rows y maximum_folds deben ser enteros positivos.")
         self._dataset_service = (
             dataset_service
             if dataset_service is not None
@@ -54,11 +54,11 @@ class RecommendationShadowWalkForwardPlanService:
             if split_service is not None
             else RecommendationShadowTemporalSplitService()
         )
-        self._minimum_train_rows = int(minimum_train_rows)
-        self._minimum_validation_rows = int(minimum_validation_rows)
-        self._minimum_test_rows = int(minimum_test_rows)
-        self._step_rows = int(step_rows)
-        self._maximum_folds = int(maximum_folds)
+        self._minimum_train_rows = minimum_train_rows
+        self._minimum_validation_rows = minimum_validation_rows
+        self._minimum_test_rows = minimum_test_rows
+        self._step_rows = step_rows
+        self._maximum_folds = maximum_folds
 
     def build(
         self,
@@ -68,15 +68,25 @@ class RecommendationShadowWalkForwardPlanService:
         require_benchmark: bool = True,
     ) -> dict[str, Any]:
         cutoff = self._aware_utc(as_of, "as_of")
-        if horizon_days <= 0:
-            raise ValueError("horizon_days debe ser positivo.")
+        if type(horizon_days) is not int or horizon_days <= 0:
+            raise ValueError("horizon_days debe ser un entero positivo.")
+        if type(require_benchmark) is not bool:
+            raise ValueError("require_benchmark debe ser booleano.")
 
         dataset = self._dataset_service.build(
             as_of=cutoff,
             horizon_days=horizon_days,
             require_benchmark=require_benchmark,
         )
-        grouped = self._group_feature_times(dataset.get("rows", []), cutoff)
+        if not isinstance(dataset, dict):
+            raise ValueError("El dataset debe ser un objeto.")
+        rows = dataset.get("rows", [])
+        if not isinstance(rows, list):
+            raise ValueError("Las filas del dataset deben ser una lista.")
+        source_row_count = dataset.get("rowCount", len(rows))
+        if type(source_row_count) is not int or source_row_count < 0 or source_row_count != len(rows):
+            raise ValueError("rowCount debe ser un entero no negativo coherente con las filas.")
+        grouped = self._group_feature_times(rows, cutoff)
         proposals = self._propose_boundaries(grouped)
 
         ready_folds: list[dict[str, datetime]] = []
@@ -89,7 +99,9 @@ class RecommendationShadowWalkForwardPlanService:
                 horizon_days=horizon_days,
                 require_benchmark=require_benchmark,
             )
-            counts = split.get("counts", {})
+            if not isinstance(split, dict):
+                raise ValueError("El split debe ser un objeto.")
+            counts = self._validated_counts(split.get("counts", {}))
             deficiencies = self._deficiencies(counts)
             accepted = not deficiencies
             if accepted:
@@ -99,10 +111,10 @@ class RecommendationShadowWalkForwardPlanService:
                     "proposalIndex": proposal_index,
                     "boundaries": self._serialized_boundaries(proposal),
                     "counts": {
-                        "train": int(counts.get("train", 0)),
-                        "validation": int(counts.get("validation", 0)),
-                        "test": int(counts.get("test", 0)),
-                        "purged": int(counts.get("purged", 0)),
+                        "train": counts["train"],
+                        "validation": counts["validation"],
+                        "test": counts["test"],
+                        "purged": counts["purged"],
                     },
                     "accepted": accepted,
                     "deficiencies": deficiencies,
@@ -117,7 +129,7 @@ class RecommendationShadowWalkForwardPlanService:
             ),
             "asOf": cutoff.isoformat(),
             "horizonDays": horizon_days,
-            "sourceRowCount": int(dataset.get("rowCount", len(dataset.get("rows", [])))),
+            "sourceRowCount": source_row_count,
             "uniqueFeatureTimeCount": len(grouped),
             "proposalCount": len(proposals),
             "readyFoldCount": len(ready_folds),
@@ -149,6 +161,8 @@ class RecommendationShadowWalkForwardPlanService:
     ) -> list[tuple[datetime, int]]:
         counts: dict[datetime, int] = {}
         for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Cada fila del dataset debe ser un objeto.")
             value = row.get("dataCutoffAt")
             parsed = self._parse_utc(value, "dataCutoffAt")
             if parsed > cutoff:
@@ -230,6 +244,18 @@ class RecommendationShadowWalkForwardPlanService:
                 return index
         return None
 
+    @staticmethod
+    def _validated_counts(counts: object) -> dict[str, int]:
+        if not isinstance(counts, dict):
+            raise ValueError("Los conteos del split deben ser un objeto.")
+        result = {}
+        for partition in ("train", "validation", "test", "purged"):
+            value = counts.get(partition, 0)
+            if type(value) is not int or value < 0:
+                raise ValueError("Los conteos del split deben ser enteros no negativos.")
+            result[partition] = value
+        return result
+
     def _deficiencies(self, counts: dict[str, Any]) -> list[dict[str, int | str]]:
         result: list[dict[str, int | str]] = []
         for partition, minimum in (
@@ -237,7 +263,7 @@ class RecommendationShadowWalkForwardPlanService:
             ("validation", self._minimum_validation_rows),
             ("test", self._minimum_test_rows),
         ):
-            actual = int(counts.get(partition, 0))
+            actual = counts[partition]
             if actual < minimum:
                 result.append(
                     {

@@ -661,3 +661,27 @@ bloqueos anteriores intactos. El inventario parcial sigue siendo la referencia d
 aceptación: porcentaje no certificable y fechas central/conservadora sin base
 suficiente. Sin servicios contratados, brókeres, cuentas reales ni cambios en la
 automatización horaria.
+
+
+### Contratos walk-forward y cronología de etiquetas — 28/11/2026
+
+Base remota verificada: 74a2d86aaa2004008acebcd7e15d31326ab4729c.
+Tres correcciones integradas en los servicios existentes: parámetros enteros
+estrictos sin coerción de booleanos/decimales; recuentos coherentes con datasets
+y folds evaluados; cronología consciente de zona horaria y madurez de etiquetas.
+Se rechazan planes futuros, repetidos o regresivos antes del evaluador. Los folds
+expansivos pueden solaparse: esto no demuestra independencia estadística ni
+rentabilidad fuera de muestra. La selección temporal no depende de resultados.
+
+Regresión conjunta cloud: 657 pruebas superadas. Suite integral y CI del SHA
+de publicación pendientes en el momento de escribir este checkpoint; consultar
+Actions para el SHA exacto, sin heredar el verde anterior. Regresiones nuevas
+son sintéticas, sin datos adquiridos ni órdenes. No se eleva ninguna capacidad
+a aceptación operativa. Contratos externos y Flutter sin cambios.
+
+Siguiente lote: validar el contrato directo del dataset de calibración antes de
+acceder a SQLite; después revisar la evaluación multihorizonte con los mismos
+criterios. Persisten derechos/PIT/365 días de Twelve Data, evidencia OOS real,
+aceptación de despliegue y ejecución programada productiva como bloqueos.
+Inventario parcial: porcentaje y previsiones central/conservadora no certificables;
+riesgo del 31/12 alto. Automatización horaria y alcance histórico conservados.

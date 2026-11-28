@@ -29,7 +29,7 @@ class RecommendationShadowAutoWalkForwardService:
         multi_horizon_service: RecommendationShadowMultiHorizonService | None = None,
         minimum_folds_per_horizon: int = 3,
     ) -> None:
-        if minimum_folds_per_horizon < 2:
+        if type(minimum_folds_per_horizon) is not int or minimum_folds_per_horizon < 2:
             raise ValueError("minimum_folds_per_horizon debe ser al menos 2.")
         self._plan_service = (
             plan_service
@@ -41,13 +41,13 @@ class RecommendationShadowAutoWalkForwardService:
             if multi_horizon_service is not None
             else RecommendationShadowMultiHorizonService()
         )
-        self._minimum_folds_per_horizon = int(minimum_folds_per_horizon)
+        self._minimum_folds_per_horizon = minimum_folds_per_horizon
 
     def evaluate(
         self,
         *,
         as_of: datetime,
-        horizons: tuple[int, ...] = DEFAULT_HORIZONS,
+        horizons: tuple[int, ...] | list[int] = DEFAULT_HORIZONS,
     ) -> dict[str, Any]:
         cutoff = self._aware_utc(as_of, "as_of")
         normalized_horizons = self._validate_horizons(horizons)
@@ -60,7 +60,7 @@ class RecommendationShadowAutoWalkForwardService:
                 horizon_days=horizon,
                 require_benchmark=True,
             )
-            folds = list(plan.get("folds", []))
+            folds = self._validate_plan(plan, horizon=horizon, cutoff=cutoff)
             plans[str(horizon)] = self._public_plan(plan)
             if len(folds) >= self._minimum_folds_per_horizon:
                 folds_by_horizon[horizon] = folds
@@ -75,11 +75,7 @@ class RecommendationShadowAutoWalkForwardService:
             "asOf": cutoff.isoformat(),
             "requestedHorizons": list(normalized_horizons),
             "minimumFoldsPerHorizon": self._minimum_folds_per_horizon,
-            "plannedHorizonCount": sum(
-                1
-                for plan in plans.values()
-                if int(plan.get("readyFoldCount", 0)) >= self._minimum_folds_per_horizon
-            ),
+            "plannedHorizonCount": len(folds_by_horizon),
             "plans": plans,
             "evaluation": evaluation,
             "advisoryStatus": "no_advice",
@@ -103,15 +99,57 @@ class RecommendationShadowAutoWalkForwardService:
             if key != "folds"
         }
 
-    def _validate_horizons(self, horizons: tuple[int, ...]) -> tuple[int, ...]:
-        if not horizons:
-            raise ValueError("Se requiere al menos un horizonte.")
-        normalized = tuple(int(value) for value in horizons)
-        if any(value <= 0 for value in normalized):
-            raise ValueError("Todos los horizontes deben ser positivos.")
-        if len(set(normalized)) != len(normalized):
+    def _validate_horizons(self, horizons: tuple[int, ...] | list[int]) -> tuple[int, ...]:
+        if not isinstance(horizons, (tuple, list)) or not horizons:
+            raise ValueError("Se requiere una secuencia ordenada de horizontes.")
+        if any(type(value) is not int or value <= 0 for value in horizons):
+            raise ValueError("Todos los horizontes deben ser enteros positivos.")
+        if len(set(horizons)) != len(horizons):
             raise ValueError("Los horizontes no pueden repetirse.")
-        return normalized
+        return tuple(horizons)
+
+    def _validate_plan(
+        self, plan: object, *, horizon: int, cutoff: datetime,
+    ) -> list[dict[str, datetime]]:
+        # Validate the planner hand-off before any evaluator can consume it.
+        # Public metadata must describe exactly the folds actually evaluated.
+        if not isinstance(plan, dict):
+            raise ValueError("El plan debe ser un diccionario.")
+        if type(plan.get("horizonDays")) is not int or plan["horizonDays"] != horizon:
+            raise ValueError("El horizonte del plan no coincide con el solicitado.")
+        if plan.get("productionEligible") is not False:
+            raise ValueError("El plan requiere productionEligible=False.")
+        folds = plan.get("folds")
+        if not isinstance(folds, list):
+            raise ValueError("Los folds del plan deben ser una lista.")
+        count = plan.get("readyFoldCount")
+        if type(count) is not int or count != len(folds):
+            raise ValueError("readyFoldCount debe coincidir exactamente con los folds.")
+        validated = []
+        previous = None
+        for fold in folds:
+            if not isinstance(fold, dict):
+                raise ValueError("Cada fold debe ser un diccionario temporal.")
+            boundaries = tuple(
+                self._aware_utc(fold.get(key), key)
+                for key in ("train_end", "validation_end", "as_of")
+            )
+            train_end, validation_end, test_end = boundaries
+            if not train_end < validation_end < test_end <= cutoff:
+                raise ValueError("El fold debe cumplir train < validation < test <= as_of.")
+            # Expanding folds can overlap or share validation/test endpoints.
+            # No boundary may retreat, and the complete fold must advance.
+            if previous is not None and (
+                boundaries == previous or any(
+                    current < earlier for current, earlier in zip(boundaries, previous)
+                )
+            ):
+                raise ValueError("Los folds deben estar ordenados y no repetirse.")
+            previous = boundaries
+            validated.append({**fold, **dict(zip(
+                ("train_end", "validation_end", "as_of"), boundaries,
+            ))})
+        return validated
 
     def _aware_utc(self, value: datetime, field: str) -> datetime:
         if not isinstance(value, datetime):

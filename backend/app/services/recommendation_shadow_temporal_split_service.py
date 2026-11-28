@@ -37,6 +37,10 @@ class RecommendationShadowTemporalSplitService:
         horizon_days: int | None = None,
         require_benchmark: bool = True,
     ) -> dict[str, Any]:
+        if horizon_days is not None and (type(horizon_days) is not int or horizon_days <= 0):
+            raise ValueError("horizon_days debe ser un entero positivo.")
+        if type(require_benchmark) is not bool:
+            raise ValueError("require_benchmark debe ser booleano.")
         cutoff = self._aware_utc(as_of, "as_of")
         train_boundary = self._aware_utc(train_end, "train_end")
         validation_boundary = self._aware_utc(validation_end, "validation_end")
@@ -51,17 +55,31 @@ class RecommendationShadowTemporalSplitService:
             require_benchmark=require_benchmark,
         )
 
+        if (not isinstance(dataset, dict) or not isinstance(dataset.get("rows"), list)
+                or type(dataset.get("rowCount")) is not int
+                or dataset["rowCount"] != len(dataset["rows"])):
+            raise ValueError("El dataset contiene un recuento de filas inconsistente.")
+
         train: list[dict[str, Any]] = []
         validation: list[dict[str, Any]] = []
         test: list[dict[str, Any]] = []
         purged: list[dict[str, Any]] = []
 
         for row in dataset["rows"]:
+            if not isinstance(row, dict):
+                raise ValueError("El dataset contiene una fila inválida.")
             feature_time = self._parse_utc(row.get("dataCutoffAt"), "dataCutoffAt")
             outcome_time = self._parse_utc(
                 row.get("outcomeEvaluatedAt"),
                 "outcomeEvaluatedAt",
             )
+
+            if feature_time > cutoff or outcome_time < feature_time:
+                raise ValueError("La fila contiene una cronología de evidencia inválida.")
+            if row.get("outcomeDueAt") is not None:
+                due_time = self._parse_utc(row["outcomeDueAt"], "outcomeDueAt")
+                if due_time < feature_time or outcome_time < due_time:
+                    raise ValueError("El resultado no estaba maduro cuando fue evaluado.")
 
             if feature_time < train_boundary:
                 if outcome_time <= train_boundary:
@@ -138,6 +156,8 @@ class RecommendationShadowTemporalSplitService:
         return self._aware_utc(parsed, field)
 
     def _aware_utc(self, value: datetime, field: str) -> datetime:
+        if not isinstance(value, datetime):
+            raise ValueError(f"{field} debe ser datetime.")
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError(f"{field} debe incluir zona horaria.")
         return value.astimezone(timezone.utc)
