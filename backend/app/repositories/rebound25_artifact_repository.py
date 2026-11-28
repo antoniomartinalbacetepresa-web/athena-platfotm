@@ -114,15 +114,25 @@ class Rebound25ArtifactRepository:
             raise LookupError("Synthetic artifact not found.")
         return self._read(row, owner_id=owner_id)
 
-    def list(self, *, owner_id: int, limit: int = 20) -> tuple[list[dict], bool]:
+    def list(self, *, owner_id: int, limit: int = 20,
+             before: str | None = None) -> tuple[list[dict], bool]:
         self._owner(owner_id)
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("Artifact limit must be between 1 and 50.")
         self.initialize()
         with self._database.connect() as connection:
             connection.execute("BEGIN")
-            rows = connection.execute("""SELECT * FROM athena_rebound25_synthetic_artifacts
-                WHERE owner_id = ? ORDER BY created_at DESC, artifact_hash ASC LIMIT ?""",
-                (owner_id, limit + 1)).fetchall()
+            cursor = (self.get(before, owner_id=owner_id, connection=connection)
+                      if before is not None else None)
+            if cursor is None:
+                rows = connection.execute("""SELECT * FROM athena_rebound25_synthetic_artifacts
+                    WHERE owner_id = ? ORDER BY created_at DESC, artifact_hash ASC LIMIT ?""",
+                    (owner_id, limit + 1)).fetchall()
+            else:
+                rows = connection.execute("""SELECT * FROM athena_rebound25_synthetic_artifacts
+                    WHERE owner_id = ? AND (created_at < ? OR
+                        (created_at = ? AND artifact_hash > ?))
+                    ORDER BY created_at DESC, artifact_hash ASC LIMIT ?""",
+                    (owner_id, cursor["createdAt"], cursor["createdAt"], before, limit + 1)).fetchall()
             records = [self._read(row, owner_id=owner_id) for row in rows[:limit]]
         return records, len(rows) > limit

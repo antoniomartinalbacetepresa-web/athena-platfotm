@@ -106,9 +106,10 @@ class Rebound25ArtifactService:
             connection: sqlite3.Connection | None = None) -> dict:
         return self._validate(self.repository.get(artifact_hash, owner_id=owner_id, connection=connection))
 
-    def list(self, *, owner_id: int, limit: int = 20) -> dict:
-        records, has_more = self.repository.list(owner_id=owner_id, limit=limit)
+    def list(self, *, owner_id: int, limit: int = 20, before: str | None = None) -> dict:
+        records, has_more = self.repository.list(owner_id=owner_id, limit=limit, before=before)
         details = [self._validate(record) for record in records]
         return {"items": [{key: detail[key] for key in ("artifactHash", "fixtureId", "createdAt")}
                           for detail in details], "returnedCount": len(details), "limit": limit,
-                "hasMore": has_more, "metadataOnly": True, "readOnly": True, **self._flags()}
+                "hasMore": has_more, "nextCursor": details[-1]["artifactHash"] if has_more else None,
+                "metadataOnly": True, "readOnly": True, **self._flags()}

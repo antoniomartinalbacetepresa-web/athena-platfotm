@@ -31,6 +31,36 @@ class _Artifacts extends Rebound25ArtifactService {
   bool failList = false;
   Future<Rebound25Artifact>? pendingGet;
   Future<Rebound25Artifact>? pendingSave;
+  bool paginated = false;
+  bool failMore = false;
+  Future<Rebound25ArtifactPage>? pendingMore;
+  final cursors = <String?>[];
+  @override
+  Future<Rebound25ArtifactPage> listPage({String? before}) async {
+    cursors.add(before);
+    if (before != null) {
+      if (failMore) {
+        failMore = false;
+        throw StateError('Synthetic interruption');
+      }
+      return pendingMore ??
+          Rebound25ArtifactPage(
+            items: [
+              Rebound25ArtifactEntry(
+                artifactHash: 'f' * 64,
+                createdAt: _artifact().createdAt.subtract(
+                  const Duration(days: 1),
+                ),
+              ),
+            ],
+          );
+    }
+    return Rebound25ArtifactPage(
+      items: await list(),
+      nextCursor: paginated ? _artifact().artifactHash : null,
+    );
+  }
+
   @override
   Future<List<Rebound25ArtifactEntry>> list() async {
     lists++;
@@ -90,6 +120,73 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 }
 
 void main() {
+  testWidgets(
+    'load more retains entries and retries identical cursor after failure',
+    (tester) async {
+      _owner(1);
+      final service = _Artifacts()
+        ..paginated = true
+        ..failMore = true;
+      await tester.pumpWidget(
+        _surface(Rebound25ArtifactHistoryPanel(service: service)),
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-load'));
+      await tester.pumpAndSettle();
+      await _tap(tester, const Key('rebound25-artifact-history-more'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rebound25-artifact-error')), findsOneWidget);
+      expect(
+        find.byKey(
+          ValueKey('rebound25-artifact-open-${_artifact().artifactHash}'),
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-more'));
+      await tester.pumpAndSettle();
+      expect(service.cursors, [
+        null,
+        _artifact().artifactHash,
+        _artifact().artifactHash,
+      ]);
+      expect(
+        find.byKey(ValueKey('rebound25-artifact-open-${'f' * 64}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('rebound25-artifact-history-more')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('rebound25-artifact-error')), findsNothing);
+    },
+  );
+  testWidgets('late next page is discarded when owner changes', (tester) async {
+    _owner(1);
+    final pending = Completer<Rebound25ArtifactPage>();
+    final service = _Artifacts()
+      ..paginated = true
+      ..pendingMore = pending.future;
+    await tester.pumpWidget(
+      _surface(Rebound25ArtifactHistoryPanel(service: service)),
+    );
+    await _tap(tester, const Key('rebound25-artifact-history-load'));
+    await tester.pumpAndSettle();
+    await _tap(tester, const Key('rebound25-artifact-history-more'));
+    _owner(2);
+    await tester.pump();
+    pending.complete(Rebound25ArtifactPage(items: [_artifact()]));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(
+        ValueKey('rebound25-artifact-open-${_artifact().artifactHash}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('rebound25-artifact-history-more')),
+      findsNothing,
+    );
+  });
+
   setUp(() => AuthSession.instance.clear());
   tearDown(() => AuthSession.instance.clear());
   testWidgets(

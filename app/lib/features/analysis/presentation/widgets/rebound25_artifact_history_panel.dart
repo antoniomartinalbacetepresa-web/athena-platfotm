@@ -24,6 +24,7 @@ class _Rebound25ArtifactHistoryPanelState
   Rebound25ArtifactService? _owned;
   List<Rebound25ArtifactEntry>? _entries;
   Rebound25Artifact? _detail;
+  String? _nextCursor;
   bool _loading = false;
   bool _failed = false;
   int _generation = 0;
@@ -39,6 +40,7 @@ class _Rebound25ArtifactHistoryPanelState
   void _clear() {
     ++_generation;
     _entries = null;
+    _nextCursor = null;
     _detail = null;
     _loading = false;
     _failed = false;
@@ -64,27 +66,49 @@ class _Rebound25ArtifactHistoryPanelState
     }
   }
 
-  Future<void> _load([String? hash]) async {
+  Future<void> _load([String? hash, bool more = false]) async {
     if (_loading || !AuthSession.instance.isAuthenticated) {
       return;
     }
     final generation = _generation;
+    final cursor = more ? _nextCursor : null;
+    if (more && cursor == null) {
+      return;
+    }
     setState(() {
       _loading = true;
       _failed = false;
       _detail = null;
-      if (hash == null) {
+      if (hash == null && !more) {
         _entries = null;
+        _nextCursor = null;
       }
     });
     try {
       if (hash == null) {
-        final entries = await _service.list();
+        final page = await _service.listPage(before: cursor);
         if (!mounted || generation != _generation) {
           return;
         }
+        final existing = more
+            ? (_entries ?? <Rebound25ArtifactEntry>[])
+            : <Rebound25ArtifactEntry>[];
+        final seen = existing.map((entry) => entry.artifactHash).toSet();
+        if (page.items.any((entry) => !seen.add(entry.artifactHash)) ||
+            page.nextCursor == cursor && cursor != null) {
+          throw const FormatException('Página privada repetida.');
+        }
+        if (existing.isNotEmpty && page.items.isNotEmpty) {
+          final previous = existing.last, first = page.items.first;
+          if (first.createdAt.isAfter(previous.createdAt) ||
+              (first.createdAt.isAtSameMomentAs(previous.createdAt) &&
+                  first.artifactHash.compareTo(previous.artifactHash) <= 0)) {
+            throw const FormatException('Orden de página privada inválido.');
+          }
+        }
         setState(() {
-          _entries = entries;
+          _entries = [...existing, ...page.items];
+          _nextCursor = page.nextCursor;
           _loading = false;
         });
       } else {
@@ -152,7 +176,9 @@ class _Rebound25ArtifactHistoryPanelState
             key: Key('rebound25-artifact-empty'),
           ),
         if (_entries != null)
-          const Text('Se muestran hasta 20 simulaciones recientes.'),
+          const Text(
+            'Simulaciones por fecha de guardado; hasta 20 por consulta.',
+          ),
         if (_entries != null)
           for (final entry in _entries!)
             TextButton(
@@ -162,6 +188,12 @@ class _Rebound25ArtifactHistoryPanelState
                 'ABRIR ${entry.artifactHash.substring(0, 12)} · Guardado ${entry.createdAt.toIso8601String()}',
               ),
             ),
+        if (_nextCursor != null)
+          TextButton(
+            key: const Key('rebound25-artifact-history-more'),
+            onPressed: _loading ? null : () => _load(null, true),
+            child: const Text('CARGAR MÁS SIMULACIONES'),
+          ),
         if (_detail != null) ...[
           Text(
             'Artefacto privado verificado: ${_detail!.artifactHash}',

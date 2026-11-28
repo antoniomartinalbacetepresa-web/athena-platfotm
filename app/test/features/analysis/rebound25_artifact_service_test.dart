@@ -46,6 +46,9 @@ Map<String, dynamic> _index(Map<String, dynamic> detail) => {
   'metadataOnly': true,
   'readOnly': true,
   'returnedCount': 1,
+  'limit': 20,
+  'hasMore': false,
+  'nextCursor': null,
   'items': [
     {
       'artifactHash': detail['artifactHash'],
@@ -55,6 +58,75 @@ Map<String, dynamic> _index(Map<String, dynamic> detail) => {
   ],
 };
 void main() {
+  test(
+    'keyset pages bind cursor to final item and authenticate each page',
+    () async {
+      final session = AuthSession.forTesting(tokenStore: _Store());
+      _owner(session, 1);
+      final first = _data();
+      final hash = first['artifactHash'] as String;
+      final secondHash = 'f' * 64;
+      var calls = 0;
+      final service = Rebound25ArtifactService(
+        session: session,
+        client: MockClient((request) async {
+          calls++;
+          final page = _index(first);
+          if (calls == 1) {
+            expect(request.url.queryParameters, {'limit': '20'});
+            page['hasMore'] = true;
+            page['nextCursor'] = hash;
+          } else {
+            expect(request.url.queryParameters['before'], hash);
+            (page['items'] as List).single['artifactHash'] = secondHash;
+            (page['items'] as List).single['createdAt'] = DateTime.parse(
+              first['createdAt'] as String,
+            ).subtract(const Duration(days: 1)).toIso8601String();
+          }
+          return _response(page);
+        }),
+      );
+      final page1 = await service.listPage();
+      expect(page1.nextCursor, hash);
+      final page2 = await service.listPage(before: page1.nextCursor);
+      expect(page2.items.single.artifactHash, secondHash);
+      expect(page2.nextCursor, isNull);
+      await expectLater(service.listPage(before: 'bad'), throwsFormatException);
+      expect(calls, 2);
+    },
+  );
+  for (final corruption in ['cursor', 'more', 'repeat', 'count', 'limit']) {
+    test('keyset rejects inconsistent $corruption', () async {
+      final session = AuthSession.forTesting(tokenStore: _Store());
+      _owner(session, 1);
+      final data = _data(), hash = _data()['artifactHash'] as String;
+      final service = Rebound25ArtifactService(
+        session: session,
+        client: MockClient((request) async {
+          final page = _index(data);
+          if (corruption == 'cursor') {
+            page['hasMore'] = true;
+            page['nextCursor'] = 'f' * 64;
+          }
+          if (corruption == 'more') {
+            page['hasMore'] = true;
+          }
+          if (corruption == 'count') {
+            page['returnedCount'] = 2;
+          }
+          if (corruption == 'limit') {
+            page['limit'] = 100;
+          }
+          return _response(page);
+        }),
+      );
+      await expectLater(
+        service.listPage(before: corruption == 'repeat' ? hash : null),
+        throwsFormatException,
+      );
+    });
+  }
+
   test('anonymous save and list fail before HTTP', () async {
     var calls = 0;
     final client = MockClient((_) async {

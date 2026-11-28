@@ -336,6 +336,58 @@ void main() {
       ))!;
       expect(reviewedIndex.items.length, 4);
       expect((await tester.runAsync(() => artifacts.list()))!.length, 1);
+      // Populate a second page with explicit artificial parameter variants.
+      // The original reviewed artifact must remain reachable after 20 new saves.
+      final rawArtifact = (await tester.runAsync(
+        () => client.get(
+          Uri.parse(
+            '$_base/api/v1/research/strategies/rebound25/artifacts/${artifact.artifactHash}',
+          ),
+          headers: {'Authorization': 'Bearer ${first.$2}'},
+        ),
+      ))!;
+      expect(rawArtifact.statusCode, 200);
+      final rawData = (jsonDecode(rawArtifact.body) as Map)['data'] as Map;
+      final rawRequest = rawData['request'] as Map;
+      for (var variant = 3; variant <= 22; variant++) {
+        final parameters = Map<String, dynamic>.from(
+          rawRequest['parameters'] as Map,
+        )..['takeProfitPct'] = variant.toDouble();
+        final savedVariant = (await tester.runAsync(
+          () => client.post(
+            Uri.parse('$_base/api/v1/research/strategies/rebound25/artifacts'),
+            headers: {
+              'Authorization': 'Bearer ${first.$2}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'fixtureId': rebound25ServerFixtureId,
+              'parameters': parameters,
+            }),
+          ),
+        ))!;
+        expect(savedVariant.statusCode, 200);
+      }
+      await tester.ensureVisible(load);
+      await tester.tap(load);
+      await tester.pump();
+      final more = find.byKey(const Key('rebound25-artifact-history-more'));
+      await _until(tester, more);
+      expect(openArtifact, findsNothing);
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pump();
+      await _until(tester, openArtifact);
+      await tester.ensureVisible(openArtifact);
+      await tester.tap(openArtifact);
+      await tester.pump();
+      await _until(tester, find.byKey(const Key('rebound25-artifact-detail')));
+      expect(
+        find.textContaining(
+          'Artefacto privado verificado: ${artifact.artifactHash}',
+        ),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       reviews.dispose();
       artifacts.dispose();

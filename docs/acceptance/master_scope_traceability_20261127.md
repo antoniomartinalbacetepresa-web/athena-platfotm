@@ -478,3 +478,36 @@ cast conservando lascomprobacionesUTC. 61f28801 añadeWindows obligatorio y
 Lifecycle/backup+harness ampliado:25pruebaslocales superadas. RecuperarSHAremoto
 antes decontinuar; comprobarCI exacta deestecommit y mantener fallos históricos
 visibles. No se promueve producción ni se declaran cerrados derechos/PIT/OOS.
+
+
+### Recuperación paginada y estado remoto — 28/11/2026,18:40Madrid
+
+Remoto reconsultado:b11a89b22809347035d431af56fde9c0e599f6f4, sincommits
+concurrentes. SuCIpush46127624566 concluyósuccess:5188backend,1231Flutter
+(+1skip reservado),284Chrome,1flujoHTTPreal y21Windows; análisis ybuildweb
+superados. Los fallos previos c9fe4b7d/61f28801 siguen visibles, corregidosporb11.
+
+Estaentrega permite recuperar artefactosanteriores a lasprimeras20/50filas:
+keyset createdAtDESC/hashASC, cursorhash validado contraelmismoowner ysin
+leer contenido ajeno; empates deterministas e inserciones posteriores sin
+desplazar páginas antiguas. Flutter carga más explícitamente, conserva lista y
+cursor tras error, detecta duplicados/desorden y descarta respuestas tras cambio
+de sesión. ChromeHTTP crea21variantes artificiales y recupera eloriginal mediante
+segundapágina. Focalbackend46pruebas superadas; Flutter yHTTP ampliados pendientes
+deCI exacta deesteSHA. No implica acceso a datos reales niOOS.
+
+Automatización6ab7c11117d48191b26de6f99fff96ae reconsultada: enabled,hourly,
+selecciónentorno inherited,environmentsnull. Últimoresultado delrun
+ dbded475-53cc-8331-bef3-dce26e62b47e declara0commits/0pruebas, coherenteconHEAD
+sinavance durante lapausa. Noacredita ejecutor ni errores deconexión concretos:
+no invocóGitHub. LaAPIupdate expuesta noadmite environmentId/environmentConfigId,
+porloque novinculamos elcloud desdeesta herramienta. Requiere capacidad de
+plataforma para adjuntar configuracióncloud aesa tarea yunaejecuciónprogramada
+real posterior quepublique. Nocambiamos prompt,frecuencia ni creamosschedules.
+
+Continuidad24h: verificarCI exacta/recuperación21artefactos; resolver vinculaciónde
+ejecutor enplataforma; validarOOS/walkforward yPortfolio simulado separado;
+derechos,retención yPIT365TwelveData; stagingautorizado. Mantener todoslos IDs
+delcanónico pendientes deaceptaciónoperativa. Riesgo31/12alto mientras noexistan
+cobertura/rights reales, despliegue ycadencia autónoma acreditada; fecha central
+yconservadora noestimables conrigor porinventarioparcial ydependenciasexternas.

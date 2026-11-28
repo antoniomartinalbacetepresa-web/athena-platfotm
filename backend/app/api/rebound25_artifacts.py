@@ -43,10 +43,13 @@ def create_artifact(payload: CreateSyntheticArtifactRequest,
 
 @router.get("")
 def list_artifacts(account: Annotated[dict, Depends(current_account)],
-                   limit: int = Query(20, ge=1, le=50)) -> dict:
+                   limit: int = Query(20, ge=1, le=50),
+                   before: str | None = Query(None)) -> dict:
     owner = _owner(account)
     try:
-        return {"data": artifact_service.list(owner_id=owner, limit=limit)}
+        return {"data": artifact_service.list(owner_id=owner, limit=limit, before=before)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Artefacto sintético no encontrado.") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Índice de artefactos sintéticos no disponible.") from exc
 

@@ -18,6 +18,16 @@ class Rebound25ArtifactEntry {
   final DateTime createdAt;
 }
 
+/// Owner-scoped keyset page; cursor is the final returned artifact identity.
+class Rebound25ArtifactPage {
+  Rebound25ArtifactPage({
+    required List<Rebound25ArtifactEntry> items,
+    this.nextCursor,
+  }) : items = List.unmodifiable(items);
+  final List<Rebound25ArtifactEntry> items;
+  final String? nextCursor;
+}
+
 /// Stored artificial calculation; createdAt is availability, not simulated asOf.
 class Rebound25Artifact extends Rebound25ArtifactEntry {
   const Rebound25Artifact({
@@ -285,29 +295,57 @@ class Rebound25ArtifactService {
     return artifact;
   }
 
-  Future<List<Rebound25ArtifactEntry>> list() async {
-    final data = await _send('GET', '?limit=20');
+  Future<List<Rebound25ArtifactEntry>> list() async => (await listPage()).items;
+
+  Future<Rebound25ArtifactPage> listPage({String? before}) async {
+    if (before != null && !_artifactHashPattern.hasMatch(before)) {
+      throw const FormatException('Cursor de simulaciones inválido.');
+    }
+    final data = await _send(
+      'GET',
+      '?limit=20${before == null ? '' : '&before=$before'}',
+    );
     final rows = data['items'];
+    final next = data['nextCursor'];
     if (data['metadataOnly'] != true ||
         data['readOnly'] != true ||
         rows is! List ||
         rows.length > 20 ||
-        data['returnedCount'] != rows.length) {
+        data['limit'] != 20 ||
+        data['returnedCount'] is! int ||
+        data['returnedCount'] != rows.length ||
+        !data.containsKey('nextCursor') ||
+        data['hasMore'] is! bool ||
+        (next != null &&
+            (next is! String || !_artifactHashPattern.hasMatch(next))) ||
+        data['hasMore'] != (next != null)) {
       throw const FormatException('Índice de simulaciones inválido.');
     }
     final seen = <String>{};
-    return List.unmodifiable(
-      rows.map((value) {
-        if (value is! Map<String, dynamic>) {
-          throw const FormatException('Entrada privada inválida.');
+    final items = <Rebound25ArtifactEntry>[];
+    for (final value in rows) {
+      if (value is! Map<String, dynamic>) {
+        throw const FormatException('Entrada privada inválida.');
+      }
+      final entry = _entry(value);
+      if (!seen.add(entry.artifactHash) || entry.artifactHash == before) {
+        throw const FormatException('Artefacto o cursor repetido.');
+      }
+      if (items.isNotEmpty) {
+        final previous = items.last;
+        if (entry.createdAt.isAfter(previous.createdAt) ||
+            (entry.createdAt.isAtSameMomentAs(previous.createdAt) &&
+                entry.artifactHash.compareTo(previous.artifactHash) <= 0)) {
+          throw const FormatException('Orden de simulaciones inválido.');
         }
-        final entry = _entry(value);
-        if (!seen.add(entry.artifactHash)) {
-          throw const FormatException('Artefacto duplicado.');
-        }
-        return entry;
-      }),
-    );
+      }
+      items.add(entry);
+    }
+    if (next != null &&
+        (items.isEmpty || next != items.last.artifactHash || next == before)) {
+      throw const FormatException('Cursor privado no vinculado.');
+    }
+    return Rebound25ArtifactPage(items: items, nextCursor: next);
   }
 
   void dispose() {
