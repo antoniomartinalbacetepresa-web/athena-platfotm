@@ -50,7 +50,7 @@ jobs:
           retention-days: 7
 
   windows-ledger-tests:
-    name: Windows ledger concurrency and owner closure
+    name: Windows persistence, ledger concurrency and owner closure
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -72,13 +72,16 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Verify native Windows locking and owner cleanup
+      - name: Verify native Windows persistence, locking and owner cleanup
         run: >-
           python -m pytest -q --junitxml=windows-ledger-results.xml
           tests/test_portfolio_ledger_concurrency.py
           tests/test_portfolio_owner_storage.py
           tests/test_auth_portfolio_ledger_cleanup_e2e.py
           tests/test_account_closure_portfolio_ledger_e2e.py
+          tests/test_rebound25_artifacts_api.py
+          tests/test_rebound25_artifact_lifecycle.py
+          tests/test_rebound25_artifact_pagination.py
 
       - name: Upload Windows ledger test results
         if: always()

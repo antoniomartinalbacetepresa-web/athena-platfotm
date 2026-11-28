@@ -511,3 +511,11 @@ derechos,retención yPIT365TwelveData; stagingautorizado. Mantener todoslos IDs
 delcanónico pendientes deaceptaciónoperativa. Riesgo31/12alto mientras noexistan
 cobertura/rights reales, despliegue ycadencia autónoma acreditada; fecha central
 yconservadora noestimables conrigor porinventarioparcial ydependenciasexternas.
+
+
+Corrección de integración de tests de paginación:1f26aca publicó código y46
+regresionesbackend superadas; runpush46171661576 detectó4errores decompilación
+porusar AuthSession.forTesting conparámetro nombrado envez delposicional vigente.
+Se corrigen ambas llamadas sinmodificar AuthSession ni desactivarpruebas. La
+validaciónWindows delmismo workflow se amplía a artefactos, paginación ybackup,
+además deledger/cierre. Resultado nativo deestaampliación pendiente delSHAfinal.

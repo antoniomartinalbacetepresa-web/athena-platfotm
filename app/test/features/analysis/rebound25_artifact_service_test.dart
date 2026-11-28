@@ -61,7 +61,7 @@ void main() {
   test(
     'keyset pages bind cursor to final item and authenticate each page',
     () async {
-      final session = AuthSession.forTesting(tokenStore: _Store());
+      final session = AuthSession.forTesting(_Store());
       _owner(session, 1);
       final first = _data();
       final hash = first['artifactHash'] as String;
@@ -97,7 +97,7 @@ void main() {
   );
   for (final corruption in ['cursor', 'more', 'repeat', 'count', 'limit']) {
     test('keyset rejects inconsistent $corruption', () async {
-      final session = AuthSession.forTesting(tokenStore: _Store());
+      final session = AuthSession.forTesting(_Store());
       _owner(session, 1);
       final data = _data(), hash = _data()['artifactHash'] as String;
       final service = Rebound25ArtifactService(
