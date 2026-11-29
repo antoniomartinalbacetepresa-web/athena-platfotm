@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -12,7 +12,12 @@ _PRODUCTION_ENVIRONMENTS = frozenset({"prod", "production"})
 # Every route below is authenticated/account-scoped. Keep the segment list
 # explicit: public market/news responses may legitimately acquire cache policy
 # later, while personal portfolio evidence must never enter browser/proxy caches.
-_SENSITIVE_API_PREFIXES = ("/api/v1/auth", "/api/v1/user", "/api/v1/portfolio")
+_SENSITIVE_API_PREFIXES = (
+    "/api/v1/auth", "/api/v1/user", "/api/v1/portfolio",
+    "/api/v1/research/strategies/rebound25/artifacts",
+    "/api/v1/recommendations/professional-research/research-cycle/private",
+    "/api/v1/recommendations/professional-research/market-history-reference/private",
+)
 
 
 def _is_production_runtime() -> bool:
@@ -64,7 +69,9 @@ class SecurityHeadersMiddleware:
 
         is_https = scope.get("scheme") == "https"
         path = str(scope.get("path") or "")
-        is_sensitive_api = _is_sensitive_api_path(path)
+        # New authenticated endpoints must inherit no-store even before their
+        # namespace is added to the explicit anonymous/error protection list.
+        is_sensitive_api = _is_sensitive_api_path(path) or "authorization" in Headers(scope=scope)
 
         async def send_with_security_headers(message: Message) -> None:
             if message["type"] == "http.response.start":

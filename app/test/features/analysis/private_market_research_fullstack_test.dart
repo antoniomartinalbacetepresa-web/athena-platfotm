@@ -348,6 +348,8 @@ void main() {
         ),
       ))!;
       expect(foreignCosts.statusCode, 404);
+      expect(foreignCosts.headers['cache-control'], 'no-store');
+      expect(foreignCosts.headers['pragma'], 'no-cache');
       await tester.enterText(
         find.byKey(const Key('rebound25-review-thesis')),
         'Human question about an artificial rebound calculation',

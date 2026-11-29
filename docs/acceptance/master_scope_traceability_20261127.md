@@ -784,3 +784,22 @@ inventario manteniendo separación del ledger real; completar OOS predeclarado
 cuando exista evidencia autorizada; demostrar un ciclo horario con prueba y
 publicación propias. No hay porcentaje ni fechas central/conservadora certificables;
 riesgo 31/12 alto. Alcance histórico y cinco canónicos conservados.
+
+
+### Caché de investigación privada — 29/11/2026 Madrid
+
+Desde 0dc330df1ac37dbbb077896fa1e209568990d27b: se corrige el middleware existente,
+que solo protegía Auth/User/Portfolio. Artefactos, ciclos privados y referencias
+privadas a Market reciben no-store/no-cache incluso en errores y preflight. Toda
+petición con Authorization hereda no-store; nuevas rutas autenticadas no quedan
+expuestas por omisión del prefijo. Las rutas públicas sin credenciales y prefijos
+parecidos conservan su política. No se registra ni inspecciona el valor del token.
+No se afirma purga retroactiva de cachés anteriores al despliegue de este cambio.
+
+Regresión previa: 36 fallidas/2 superadas. Tras corregir y ampliar credenciales:
+61 comprobaciones focalizadas superadas (middleware, cabeceras y costes). El HTTP
+sintético Flutter exige no-store en el 404 del segundo propietario. Integral cloud
+y CI de este SHA pendientes al publicar; consultar Actions por evento y SHA.
+PRODUCT-003/004/015 siguen pendientes de aceptación de despliegue. No se toca
+el inventario canónico ni se certifica un porcentaje; bloqueos/cola anteriores
+conservados. Siguiente: cerrar CI de ambos lotes y controles de simulación.
