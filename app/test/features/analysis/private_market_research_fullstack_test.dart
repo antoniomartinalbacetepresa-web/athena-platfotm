@@ -331,6 +331,23 @@ void main() {
         ),
       ))!;
       expect(foreignRisk.statusCode, 404);
+      final costLoad = find.byKey(const Key('rebound25-artifact-cost-load'));
+      await tester.ensureVisible(costLoad);
+      await tester.tap(costLoad);
+      await tester.pump();
+      await _until(
+        tester,
+        find.byKey(const Key('rebound25-artifact-cost-result')),
+      );
+      final foreignCosts = (await tester.runAsync(
+        () => client.get(
+          Uri.parse(
+            '$_base/api/v1/research/strategies/rebound25/artifacts/${artifact.artifactHash}/cost-sensitivity',
+          ),
+          headers: {'Authorization': 'Bearer ${second.$2}'},
+        ),
+      ))!;
+      expect(foreignCosts.statusCode, 404);
       await tester.enterText(
         find.byKey(const Key('rebound25-review-thesis')),
         'Human question about an artificial rebound calculation',

@@ -746,3 +746,41 @@ corte final repetido, alineando el contrato con el evaluador existente.
 por verificar al publicar. No se deduce independencia OOS ni rentabilidad.
 Próximo lote: evidencia OOS con parámetros predeclarados y control de simulación;
 los bloqueos externos y el estado de aceptación anteriores siguen vigentes.
+
+
+### Sensibilidad de costes del artefacto sintético — 29/11/2026 Madrid
+
+Base verificada: 71eb72c5f9ef8fff4df47776110c7fca178b9fd7, push CI verde
+46200129914. CORE-012 / PRODUCT-020 / PRODUCT-024 permanecen pendientes de
+aceptación operativa. Se añade GET privado artifacts/{hash}/cost-sensitivity:
+recalcula costes 1x/2x/4x sobre las mismas 40 fechas artificiales del servidor,
+sin alterar las reglas, guardar variantes, incorporar precios externos ni emitir
+órdenes. Cada variante tiene huella de resultado; baseline reproduce el artefacto.
+Los costes afectan precios ejecutados y pueden cambiar salidas; no se presupone
+monotonicidad general, rentabilidad ni riesgo de cartera. Un escenario imposible
+se declara unavailable, sin cifras inventadas. No se elige estrategia ganadora.
+
+availableAt identifica la entrada original; reportGeneratedAt es la fecha de la
+nueva sensibilidad. stressPrecommitted=false: estos escenarios descriptivos no se
+atribuyen al corte histórico como si hubieran sido predeclarados entonces. Se
+conservan owner binding, synthetic_fixture y todas las banderas de no ejecución.
+Frontend: consulta explícita, estados y recuperación, verificación de identidad,
+fechas, costes y deltas; resultados se borran al cambiar sesión/artefacto. Se amplía
+el HTTP real sintético de Flutter con consulta y 404 del segundo propietario.
+
+Backend cloud: 5470 superadas (80,71 s); contrato final/API/allowlist: 37 superadas.
+Flutter/Chrome/HTTP ampliados pendientes de Actions del SHA exacto al publicar;
+no ejecutados localmente por la limitación conocida del SDK. No confundir tests
+escritos con aceptación. El test opcional contra despliegue sigue pendiente.
+
+Automatización 93195719-1d14-8320-a675-266bf48e2b38 (06:57 Madrid) declara
+0 pruebas/0 commits propios. Sigue habilitada, entorno heredado sin detalles
+verificables; no se ha demostrado vinculación productiva ni rechazo de permisos.
+No se modifica tarea, frecuencia ni prompt. Derechos/PIT/365 días de Twelve Data,
+compatibilidad contractual Capital.com, OOS real y despliegue siguen pendientes.
+
+Cola 24h: comprobar CI exacta; extender controles de simulación/posición del
+inventario manteniendo separación del ledger real; completar OOS predeclarado
+cuando exista evidencia autorizada; demostrar un ciclo horario con prueba y
+publicación propias. No hay porcentaje ni fechas central/conservadora certificables;
+riesgo 31/12 alto. Alcance histórico y cinco canónicos conservados.

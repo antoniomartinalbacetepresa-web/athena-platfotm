@@ -35,9 +35,11 @@ class Rebound25Artifact extends Rebound25ArtifactEntry {
     required super.createdAt,
     required this.result,
     this.parameters = const {},
+    this.seriesAsOf,
   });
   final Rebound25ResearchResult result;
   final Map<String, dynamic> parameters;
+  final DateTime? seriesAsOf;
 }
 
 /// Monetary drawdown between closed artificial trades, not portfolio equity risk.
@@ -86,6 +88,36 @@ class Rebound25ClosedTradeComparison {
   final Map<String, dynamic> leftParameters, rightParameters;
   final bool sameCostAssumptions, samePositionUnits;
   final DateTime reportGeneratedAt;
+}
+
+class Rebound25CostScenario {
+  Rebound25CostScenario({
+    required this.multiplier,
+    required this.calculated,
+    this.closedTradeCount,
+    this.totalNetPnl,
+    this.maxClosedTradeDrawdown,
+    this.deltaNetPnlFromBaseline,
+    Map<String, double> costAssumptions = const {},
+  }) : costAssumptions = Map.unmodifiable(costAssumptions);
+  final int multiplier;
+  final bool calculated;
+  final int? closedTradeCount;
+  final double? totalNetPnl, maxClosedTradeDrawdown, deltaNetPnlFromBaseline;
+  final Map<String, double> costAssumptions;
+}
+
+class Rebound25CostSensitivity {
+  Rebound25CostSensitivity({
+    required List<Rebound25CostScenario> scenarios,
+    required this.availableAt,
+    required this.seriesAsOf,
+    required this.reportGeneratedAt,
+    required this.currency,
+  }) : scenarios = List.unmodifiable(scenarios);
+  final List<Rebound25CostScenario> scenarios;
+  final DateTime availableAt, seriesAsOf, reportGeneratedAt;
+  final String currency;
 }
 
 class Rebound25ArtifactService {
@@ -263,6 +295,7 @@ class Rebound25ArtifactService {
       artifactHash: entry.artifactHash,
       createdAt: entry.createdAt,
       result: result,
+      seriesAsOf: DateTime.parse(rawResult['asOf'] as String),
       parameters: Map<String, dynamic>.unmodifiable(
         rawResult['parameters'] as Map<String, dynamic>,
       ),
@@ -607,6 +640,159 @@ class Rebound25ArtifactService {
       sameCostAssumptions: sameCosts,
       samePositionUnits: sameUnits,
       reportGeneratedAt: generated,
+    );
+  }
+
+  Future<Rebound25CostSensitivity> loadCostSensitivity(
+    Rebound25Artifact artifact,
+  ) async {
+    const failure = FormatException(
+      'Sensibilidad de costes sintéticos no verificable.',
+    );
+    if (!_artifactHashPattern.hasMatch(artifact.artifactHash) ||
+        !artifact.createdAt.isUtc ||
+        artifact.createdAt.isAfter(DateTime.now().toUtc()) ||
+        artifact.seriesAsOf == null ||
+        !artifact.seriesAsOf!.isUtc ||
+        artifact.seriesAsOf!.isAfter(artifact.createdAt)) {
+      throw failure;
+    }
+    const costKeys = {'commission_bps', 'spread_bps', 'slippage_bps'};
+    final baselineCosts = <String, double>{};
+    for (final key in costKeys) {
+      final value = artifact.parameters[key];
+      if (value is! num || !value.isFinite || value < 0) {
+        throw failure;
+      }
+      baselineCosts[key] = value.toDouble();
+    }
+    final zeroCosts = baselineCosts.values.every((cost) => cost == 0);
+    final data = await _send(
+      'GET',
+      '/${artifact.artifactHash}/cost-sensitivity',
+    );
+    DateTime instant(Object? value) {
+      if (value is! String ||
+          !RegExp(
+            r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$',
+          ).hasMatch(value)) {
+        throw failure;
+      }
+      final parsed = DateTime.tryParse(value);
+      if (parsed == null ||
+          !parsed.isUtc ||
+          parsed.isAfter(DateTime.now().toUtc()) ||
+          parsed.toIso8601String().substring(0, 19) != value.substring(0, 19)) {
+        throw failure;
+      }
+      return parsed;
+    }
+
+    double number(Object? value, {bool signed = false}) {
+      if (value is! num || !value.isFinite || (!signed && value < 0)) {
+        throw failure;
+      }
+      return value.toDouble();
+    }
+
+    final available = instant(data['availableAt']),
+        series = instant(data['seriesAsOf']),
+        generated = instant(data['reportGeneratedAt']);
+    final rows = data['scenarios'];
+    if (data['schema'] != 'athena.synthetic-rebound25-cost-sensitivity.v1' ||
+        data['artifactHash'] != artifact.artifactHash ||
+        data['resultFingerprint'] != artifact.result.resultFingerprint ||
+        data['fixtureId'] != rebound25ServerFixtureId ||
+        data['stressDefinition'] !=
+            'multiply_commission_full_spread_slippage_only' ||
+        data['availabilityBasis'] !=
+            'input_artifact_created_at_not_stress_report' ||
+        data['stressPrecommitted'] != false ||
+        data['readOnly'] != true ||
+        data['capitalNormalized'] != false ||
+        data['fullEquityDrawdownAvailable'] != false ||
+        !data.containsKey('strategyWinner') ||
+        data['strategyWinner'] != null ||
+        !available.isAtSameMomentAs(artifact.createdAt) ||
+        generated.isBefore(available) ||
+        !series.isAtSameMomentAs(artifact.seriesAsOf!) ||
+        series.isAfter(available) ||
+        rows is! List ||
+        rows.length != 3) {
+      throw failure;
+    }
+    final scenarios = <Rebound25CostScenario>[];
+    for (var index = 0; index < 3; index++) {
+      final row = rows[index], multiplier = const [1, 2, 4][index];
+      if (row is! Map<String, dynamic> ||
+          row['multiplier'] is! int ||
+          row['multiplier'] != multiplier) {
+        throw failure;
+      }
+      if (row['status'] == 'unavailable') {
+        if (index == 0 ||
+            zeroCosts ||
+            row.length != 3 ||
+            row['reason'] != 'invalid_stressed_cost_assumptions') {
+          throw failure;
+        }
+        scenarios.add(
+          Rebound25CostScenario(multiplier: multiplier, calculated: false),
+        );
+        continue;
+      }
+      final assumptions = row['costAssumptions'],
+          count = row['closedTradeCount'],
+          fingerprint = row['resultFingerprint'];
+      if (row['status'] != 'calculated' ||
+          assumptions is! Map<String, dynamic> ||
+          assumptions.length != 3 ||
+          !costKeys.containsAll(assumptions.keys) ||
+          count is! int ||
+          count < 0 ||
+          count > 5000 ||
+          fingerprint is! String ||
+          !_artifactHashPattern.hasMatch(fingerprint)) {
+        throw failure;
+      }
+      final costs = <String, double>{};
+      for (final key in costKeys) {
+        final value = number(assumptions[key]),
+            expected = baselineCosts[key]! * multiplier;
+        if (!_sameRiskNumber(value, expected)) {
+          throw failure;
+        }
+        costs[key] = value;
+      }
+      final net = number(row['totalNetPnl'], signed: true),
+          drawdown = number(row['maxClosedTradeDrawdown']),
+          delta = number(row['deltaNetPnlFromBaseline'], signed: true);
+      if (!_sameRiskNumber(delta, net - artifact.result.totalNetPnl) ||
+          ((index == 0 || zeroCosts) &&
+              (fingerprint != artifact.result.resultFingerprint ||
+                  count != artifact.result.tradeCount ||
+                  !_sameRiskNumber(net, artifact.result.totalNetPnl) ||
+                  delta != 0))) {
+        throw failure;
+      }
+      scenarios.add(
+        Rebound25CostScenario(
+          multiplier: multiplier,
+          calculated: true,
+          costAssumptions: costs,
+          closedTradeCount: count,
+          totalNetPnl: net,
+          maxClosedTradeDrawdown: drawdown,
+          deltaNetPnlFromBaseline: delta,
+        ),
+      );
+    }
+    return Rebound25CostSensitivity(
+      scenarios: scenarios,
+      availableAt: available,
+      seriesAsOf: series,
+      reportGeneratedAt: generated,
+      currency: artifact.result.currency,
     );
   }
 

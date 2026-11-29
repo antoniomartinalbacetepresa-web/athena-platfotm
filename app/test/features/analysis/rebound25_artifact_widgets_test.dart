@@ -19,6 +19,7 @@ Rebound25Artifact _artifact() {
   return Rebound25Artifact(
     artifactHash: data['artifactHash'] as String,
     createdAt: DateTime.parse(data['createdAt'] as String),
+    seriesAsOf: DateTime.parse((data['result'] as Map)['asOf'] as String),
     parameters: Map<String, dynamic>.unmodifiable(
       (data['result'] as Map)['parameters'] as Map<String, dynamic>,
     ),
@@ -39,8 +40,49 @@ Rebound25Artifact _otherArtifact() {
   );
 }
 
+Rebound25CostSensitivity _costReport() => Rebound25CostSensitivity(
+  scenarios: [
+    Rebound25CostScenario(
+      multiplier: 1,
+      calculated: true,
+      closedTradeCount: 1,
+      totalNetPnl: -1,
+      maxClosedTradeDrawdown: 1,
+      deltaNetPnlFromBaseline: 0,
+    ),
+    Rebound25CostScenario(
+      multiplier: 2,
+      calculated: true,
+      closedTradeCount: 1,
+      totalNetPnl: -2,
+      maxClosedTradeDrawdown: 2,
+      deltaNetPnlFromBaseline: -1,
+    ),
+    Rebound25CostScenario(multiplier: 4, calculated: false),
+  ],
+  availableAt: _artifact().createdAt,
+  seriesAsOf: DateTime.utc(2026, 2, 9, 18),
+  reportGeneratedAt: DateTime.now().toUtc(),
+  currency: 'USD',
+);
+
 class _Artifacts extends Rebound25ArtifactService {
   int lists = 0, gets = 0, saves = 0;
+  int costCalls = 0;
+  bool failCosts = false;
+  Future<Rebound25CostSensitivity>? pendingCosts;
+  @override
+  Future<Rebound25CostSensitivity> loadCostSensitivity(
+    Rebound25Artifact artifact,
+  ) async {
+    costCalls++;
+    if (failCosts) {
+      failCosts = false;
+      throw StateError('Synthetic interruption');
+    }
+    return pendingCosts ?? _costReport();
+  }
+
   bool includeComparison = false, failCompare = false;
   int compareCalls = 0;
   Future<Rebound25ClosedTradeComparison>? pendingComparison;
@@ -204,6 +246,115 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 }
 
 void main() {
+  testWidgets(
+    'cost scenarios load only explicitly and retry without modifying the saved simulation',
+    (tester) async {
+      _owner(1);
+      final service = _Artifacts()..failCosts = true;
+      await tester.pumpWidget(
+        _surface(Rebound25ArtifactHistoryPanel(service: service)),
+      );
+      await _tap(tester, const Key('rebound25-artifact-history-load'));
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        ValueKey('rebound25-artifact-open-${_artifact().artifactHash}'),
+      );
+      await tester.pumpAndSettle();
+      expect(service.costCalls, 0);
+      await _tap(tester, const Key('rebound25-artifact-cost-load'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('rebound25-artifact-cost-error')),
+        findsOneWidget,
+      );
+      await _tap(tester, const Key('rebound25-artifact-cost-load'));
+      await tester.pumpAndSettle();
+      expect(service.costCalls, 2);
+      expect(service.saves, 0);
+      expect(
+        find.byKey(const Key('rebound25-artifact-cost-result')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'los costes hipotéticos pueden cambiar las salidas',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Costes ×4: no calculable'), findsOneWidget);
+    },
+  );
+  for (final ownerChange in [true, false]) {
+    testWidgets(
+      'late cost report ignored after ${ownerChange ? 'owner change' : 'same-artifact reload'}',
+      (tester) async {
+        _owner(1);
+        final pending = Completer<Rebound25CostSensitivity>();
+        final service = _Artifacts()..pendingCosts = pending.future;
+        await tester.pumpWidget(
+          _surface(Rebound25ArtifactHistoryPanel(service: service)),
+        );
+        await _tap(tester, const Key('rebound25-artifact-history-load'));
+        await tester.pumpAndSettle();
+        final open = ValueKey(
+          'rebound25-artifact-open-${_artifact().artifactHash}',
+        );
+        await _tap(tester, open);
+        await tester.pumpAndSettle();
+        await _tap(tester, const Key('rebound25-artifact-cost-load'));
+        if (ownerChange) {
+          _owner(2);
+          await tester.pump();
+        } else {
+          tester.widget<TextButton>(find.byKey(open)).onPressed!();
+          await tester.idle();
+          await tester.pump();
+        }
+        pending.complete(_costReport());
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('rebound25-artifact-cost-result')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('rebound25-artifact-cost-loading')),
+          findsNothing,
+        );
+      },
+    );
+  }
+  testWidgets('previous cost results clear on immediate same-artifact reload', (
+    tester,
+  ) async {
+    _owner(1);
+    final service = _Artifacts();
+    await tester.pumpWidget(
+      _surface(Rebound25ArtifactHistoryPanel(service: service)),
+    );
+    await _tap(tester, const Key('rebound25-artifact-history-load'));
+    await tester.pumpAndSettle();
+    final open = ValueKey(
+      'rebound25-artifact-open-${_artifact().artifactHash}',
+    );
+    await _tap(tester, open);
+    await tester.pumpAndSettle();
+    await _tap(tester, const Key('rebound25-artifact-cost-load'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('rebound25-artifact-cost-result')),
+      findsOneWidget,
+    );
+    tester.widget<TextButton>(find.byKey(open)).onPressed!();
+    await tester.idle();
+    await tester.pump();
+    expect(
+      find.byKey(const Key('rebound25-artifact-cost-result')),
+      findsNothing,
+    );
+    expect(service.costCalls, 1);
+  });
+
   testWidgets(
     'immediate same-artifact reload clears dropdown state without an intermediate frame',
     (tester) async {

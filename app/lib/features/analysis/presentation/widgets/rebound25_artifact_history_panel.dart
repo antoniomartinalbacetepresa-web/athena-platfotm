@@ -138,6 +138,54 @@ class _Rebound25ArtifactHistoryPanelState
     }
   }
 
+  Rebound25CostSensitivity? _costSensitivity;
+  bool _costLoading = false, _costFailed = false;
+  int _costOperation = 0;
+  void _clearCosts() {
+    _costOperation++;
+    _costSensitivity = null;
+    _costLoading = _costFailed = false;
+  }
+
+  Future<void> _loadCosts() async {
+    final artifact = _detail;
+    if (artifact == null ||
+        _costLoading ||
+        !AuthSession.instance.isAuthenticated) {
+      return;
+    }
+    final generation = _generation, operation = ++_costOperation;
+    setState(() {
+      _costLoading = true;
+      _costFailed = false;
+      _costSensitivity = null;
+    });
+    try {
+      final report = await _service.loadCostSensitivity(artifact);
+      if (!mounted ||
+          generation != _generation ||
+          operation != _costOperation ||
+          _detail?.artifactHash != artifact.artifactHash) {
+        return;
+      }
+      setState(() {
+        _costSensitivity = report;
+        _costLoading = false;
+      });
+    } catch (_) {
+      if (!mounted ||
+          generation != _generation ||
+          operation != _costOperation ||
+          _detail?.artifactHash != artifact.artifactHash) {
+        return;
+      }
+      setState(() {
+        _costLoading = false;
+        _costFailed = true;
+      });
+    }
+  }
+
   bool _loading = false;
   bool _failed = false;
   int _generation = 0;
@@ -154,6 +202,7 @@ class _Rebound25ArtifactHistoryPanelState
     ++_generation;
     _clearRisk();
     _clearComparison();
+    _clearCosts();
     _entries = null;
     _nextCursor = null;
     _detail = null;
@@ -196,6 +245,7 @@ class _Rebound25ArtifactHistoryPanelState
       _detail = null;
       _clearRisk();
       _clearComparison();
+      _clearCosts();
       if (hash == null && !more) {
         _entries = null;
         _nextCursor = null;
@@ -356,6 +406,45 @@ class _Rebound25ArtifactHistoryPanelState
               'Fuente disponible desde ${_risk!.availableAt.toIso8601String()}; '
               'informe recalculado ${_risk!.reportGeneratedAt.toIso8601String()}.',
               key: const Key('rebound25-artifact-risk-result'),
+            ),
+          TextButton(
+            key: const Key('rebound25-artifact-cost-load'),
+            onPressed: _costLoading ? null : _loadCosts,
+            child: const Text('SIMULAR SENSIBILIDAD A COSTES'),
+          ),
+          if (_costLoading)
+            const LinearProgressIndicator(
+              key: Key('rebound25-artifact-cost-loading'),
+            ),
+          if (_costFailed)
+            const Text(
+              'No se pudo verificar la sensibilidad a costes. Reintenta la consulta.',
+              key: Key('rebound25-artifact-cost-error'),
+            ),
+          if (_costSensitivity != null)
+            Column(
+              key: const Key('rebound25-artifact-cost-result'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Sensibilidad sintética: comisión, spread completo y deslizamiento ×1, ×2 y ×4. Reglas de estrategia y unidades fijas; los costes hipotéticos pueden cambiar las salidas. No valida rentabilidad ni riesgo de cartera, ni acredita validación fuera de muestra. No se elige ganador.',
+                ),
+                for (final scenario in _costSensitivity!.scenarios)
+                  Text(
+                    scenario.calculated
+                        ? 'Costes ×${scenario.multiplier}: PnL neto ${scenario.totalNetPnl!.toStringAsFixed(2)} ${_costSensitivity!.currency}; '
+                              'cambio frente a ×1 ${scenario.deltaNetPnlFromBaseline!.toStringAsFixed(2)}; '
+                              'drawdown entre cierres simulados ${scenario.maxClosedTradeDrawdown!.toStringAsFixed(2)}; '
+                              '${scenario.closedTradeCount} cierres simulados.'
+                        : 'Costes ×${scenario.multiplier}: no calculable con los supuestos de costes estresados.',
+                  ),
+                Text(
+                  'Entrada disponible desde ${_costSensitivity!.availableAt.toIso8601String()}; '
+                  'sensibilidad calculada ${_costSensitivity!.reportGeneratedAt.toIso8601String()}. '
+                  'Escenarios descriptivos, no predeclarados en el corte histórico. '
+                  'Excluye posiciones abiertas y movimientos intradiarios. Sin normalización por capital.',
+                ),
+              ],
             ),
           if (_entries != null &&
               _entries!.any(

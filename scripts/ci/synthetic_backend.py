@@ -129,7 +129,7 @@ class SyntheticRouteAllowlist:
             return method in {"GET", "OPTIONS"}
         if re.fullmatch(re.escape(artifacts) + r"/[a-f0-9]{64}/compare/[a-f0-9]{64}", path):
             return method in {"GET", "OPTIONS"}
-        if re.fullmatch(re.escape(artifacts) + r"/[a-f0-9]{64}/closed-trade-risk", path):
+        if re.fullmatch(re.escape(artifacts) + r"/[a-f0-9]{64}/(?:closed-trade-risk|cost-sensitivity)", path):
             return method in {"GET", "OPTIONS"}
         if re.fullmatch(re.escape(artifacts) + r"/[a-f0-9]{64}/research-cycle", path):
             return method in {"POST", "OPTIONS"}

@@ -49,3 +49,20 @@ def compare_artifacts(artifact_hash: str, comparison_hash: str,
         raise HTTPException(status_code=400, detail="Simulaciones incompatibles para esta comparación.") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Comparación de simulaciones no disponible.") from exc
+
+
+@router.get("/{artifact_hash}/cost-sensitivity")
+def get_cost_sensitivity(artifact_hash: str,
+                         account: Annotated[dict, Depends(current_account)]) -> dict:
+    from app.api import rebound25_artifacts
+    from app.services.rebound25_cost_sensitivity_service import cost_sensitivity
+    owner = account.get("id")
+    if type(owner) is not int or owner <= 0:
+        raise HTTPException(status_code=401, detail="Credenciales no válidas.")
+    try:
+        artifact = rebound25_artifacts.artifact_service.get(owner_id=owner, artifact_hash=artifact_hash)
+        return {"data": cost_sensitivity(artifact)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Artefacto sintético no encontrado.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Sensibilidad de costes no disponible.") from exc
